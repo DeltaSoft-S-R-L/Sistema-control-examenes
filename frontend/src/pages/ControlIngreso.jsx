@@ -4,6 +4,7 @@ import StudentCard from "../components/estudiantes/StudentCard";
 import MotivoInhabilitacionModal from "../components/habilitaciones/MotivoInhabilitacionModal";
 import QrScanner from "../components/qr/QrScanner";
 import ModalAmbienteIncorrecto from "../components/habilitaciones/ModalAmbienteIncorrecto";
+import IngresosSesion from "../components/incidencias/IngresosSesion";
 import { getUsuario } from "../utils/auth";
 
 export default function ControlIngreso() {
@@ -36,6 +37,7 @@ export default function ControlIngreso() {
   const [registrando, setRegistrando] = useState(false);
   const [ingresoRegistrado, setIngresoRegistrado] = useState(false);
   const [dobleIngreso, setDobleIngreso] = useState(null);
+  const [ingresosSesion, setIngresosSesion] = useState([]);
 
   // Cámara para QR en celular
   const [camaraActiva, setCamaraActiva] = useState(false);
@@ -56,6 +58,20 @@ export default function ControlIngreso() {
   );
 
   const asignaciones = examenActual?.asignaciones_ambiente || [];
+
+  const cargarIngresosSesion = async () => {
+    if (!examenSeleccionado) { setIngresosSesion([]); return; }
+    try {
+      const response = await api.get(`/ingresos?id_examen=${examenSeleccionado}`);
+      const data = response.data?.data || response.data || [];
+      setIngresosSesion(Array.isArray(data) ? data : []);
+    } catch (error) {
+      console.error("No se pudieron cargar los ingresos del examen:", error);
+      setIngresosSesion([]);
+    }
+  };
+
+  useEffect(() => { cargarIngresosSesion(); }, [examenSeleccionado]);
 
   // Cargar exámenes
   useEffect(() => {
@@ -145,17 +161,39 @@ export default function ControlIngreso() {
         responseData.aula_asignada ||
         {};
 
-      setResultado({
-        estudiante: responseData.estudiante || null,
+      setResultado((actual) => ({
+        ...actual,
+        estudiante: responseData.estudiante || actual?.estudiante || null,
         habilitacion: {
+          ...actual?.habilitacion,
           estado: "AULA_INCORRECTA",
           ambiente_asignado: aula,
         },
-      });
+      }));
 
-      setMostrarModalAmbiente(false);;
+      setMostrarModalAmbiente(false);
       if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
       setLoading(false);
+      return;
+    }
+
+    // BUG-SPR4-01: Renderizar tarjeta roja para NO_ASOCIADO aunque falte el objeto estudiante
+    if (responseData && responseData.code === "NO_ASOCIADO") {
+      const datosEstudianteFallback = {
+        nombre: "Estudiante No Asociado",
+        apellido: "",
+        documento: metodo === "ci_sis" ? identificador : "QR Ajeno"
+      };
+
+      setResultado({
+        metodo: metodo,
+        estudiante: responseData.estudiante || datosEstudianteFallback,
+        habilitacion: {
+          estado: "NO_ASOCIADO",
+          motivo: responseData.message || "El estudiante no pertenece a este examen."
+        }
+      });
+      dispararAlertaRechazo();
       return;
     }
 
@@ -165,6 +203,7 @@ export default function ControlIngreso() {
     setErrorAlerta(msg);
     dispararAlertaRechazo();
   };
+
   // Verificar estudiante por CI/SIS
   const handleVerificarDocumento = async (e) => {
     if (e) e.preventDefault();
@@ -253,84 +292,6 @@ export default function ControlIngreso() {
     }
   };
 
-  // Registrar ingreso del estudiante habilitado
-  const handleRegistrarIngreso = async () => {
-    const habilitacion = resultado?.habilitacion;
-
-    if (habilitacion?.estado !== "HABILITADO") {
-      return;
-    }
-
-    if (!habilitacion.id_habilitacion) {
-      setErrorAlerta("No se encontró la habilitación del estudiante.");
-      return;
-    }
-
-    if (!asignacionSeleccionada) {
-      setErrorAlerta("Seleccione un ambiente asignado al examen.");
-      return;
-    }
-
-    if (registrando || ingresoRegistrado || dobleIngreso) {
-      return;
-    }
-
-    setRegistrando(true);
-    setErrorAlerta(null);
-
-    try {
-      await api.post("/ingresos", {
-        id_examen: examenSeleccionado,
-        id_habilitacion: habilitacion.id_habilitacion,
-        id_asignacion_ambiente: asignacionSeleccionada,
-      });
-
-      setIngresoRegistrado(true);
-    } catch (err) {
-      console.error("Error al registrar ingreso:", err);
-
-      const status = err.response?.status;
-      const data = err.response?.data || {};
-
-      const esDobleIngreso =
-        status === 409 || (status === 422 && data.code === "INGRESO_DUPLICADO");
-
-      if (esDobleIngreso) {
-        let fechaHora =
-          data.fecha_hora ||
-          data.ingreso?.fecha_hora ||
-          data.primer_ingreso?.fecha_hora ||
-          null;
-
-        if (!fechaHora && data.id_ingreso) {
-          try {
-            const respuesta = await api.get(`/ingresos/${data.id_ingreso}`);
-
-            const ingreso =
-              respuesta.data?.data || respuesta.data?.ingreso || respuesta.data;
-
-            fechaHora = ingreso?.fecha_hora || null;
-          } catch (consultaError) {
-            console.warn(
-              "No se pudo recuperar la hora del primer ingreso:",
-              consultaError,
-            );
-          }
-        }
-
-        setDobleIngreso({
-          mensaje:
-            data.message || "El estudiante ya tiene un ingreso registrado.",
-          fechaHora,
-        });
-      } else {
-        setErrorAlerta(data.message || "No se pudo registrar el ingreso.");
-      }
-    } finally {
-      setRegistrando(false);
-    }
-  };
-
   // Continuar con el siguiente estudiante
   const handleSiguienteEstudiante = () => {
     setResultado(null);
@@ -410,6 +371,7 @@ export default function ControlIngreso() {
 
       setIngresoConfirmado(true);
       setIngresoRegistrado(true);
+      await cargarIngresosSesion();
     } catch (err) {
       const data = err.response?.data || {};
       if (
@@ -871,6 +833,7 @@ export default function ControlIngreso() {
           />
         </div>
       )}
+      <IngresosSesion ingresos={ingresosSesion} examenSeleccionado={examenSeleccionado} onExpulsionActualizada={(data) => setIngresosSesion((lista) => lista.map((item) => Number(item.id_ingreso) === Number(data.id_ingreso) ? { ...item, estado: 'EXPULSADO', expulsion: data } : item))} />
     </div>
   );
 }

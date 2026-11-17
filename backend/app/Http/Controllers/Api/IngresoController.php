@@ -26,13 +26,58 @@ class IngresoController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Ingreso::with(['habilitacion.estudiante', 'asignacionAmbiente.ambiente', 'usuario']);
-
+        // 1. Obtener los ingresos normales exitosos
+        $queryIngresos = Ingreso::with(['habilitacion.estudiante', 'asignacionAmbiente.ambiente', 'usuario', 'expulsion']);
         if ($request->has('id_examen')) {
-            $query->where('id_examen', $request->id_examen);
+            $queryIngresos->where('id_examen', $request->id_examen);
         }
+        $ingresosExitosos = $queryIngresos->orderBy('fecha_hora', 'desc')->get();
+        $resourceIngresos = IngresoResource::collection($ingresosExitosos)->resolve();
 
-        return response()->json($query->orderBy('fecha_hora', 'desc')->paginate(20));
+        // 2. Obtener los intentos de ingreso rechazados (BUG-SPR4-02)
+        $queryIntentos = IntentoIngreso::with(['estudiante', 'usuario']);
+        if ($request->has('id_examen')) {
+            $queryIntentos->where('id_examen', $request->id_examen);
+        }
+        $intentosRechazados = $queryIntentos->orderBy('fecha_hora', 'desc')->get();
+
+        // 3. Formatear los intentos fallidos para que el frontend los lea igual que los ingresos
+        $resourceIntentos = $intentosRechazados->map(function ($intento) {
+            return [
+                'id_ingreso' => 'INT-' . $intento->id_intento, // Prefijo para evitar colisiones
+                'id' => 'INT-' . $intento->id_intento,
+                'id_examen' => (int) $intento->id_examen,
+                'id_habilitacion' => null, // No hay habilitación válida en un intento fallido
+                'id_asignacion_ambiente' => (int) $intento->id_asignacion_ambiente,
+                'id_usuario' => (int) $intento->id_usuario,
+                'controlador_id' => (int) $intento->id_usuario,
+                'fecha_hora' => $intento->fecha_hora?->toIso8601String() ?? (string) $intento->fecha_hora,
+                // Simulamos la estructura de habilitacion.estudiante para el frontend
+                'habilitacion' => [
+                    'estudiante' => $intento->estudiante
+                ],
+                'asignacion_ambiente' => null,
+                'asignacionAmbiente' => null,
+                'usuario' => $intento->usuario,
+                'expulsion' => null,
+                'estado' => 'RECHAZADO',
+                'motivo_rechazo' => $intento->motivo
+            ];
+        })->toArray();
+
+        // 4. Unir ambas listas y ordenar por fecha descendente
+        $historialCompleto = array_merge($resourceIngresos, $resourceIntentos);
+        usort($historialCompleto, function ($a, $b) {
+            return strtotime($b['fecha_hora']) - strtotime($a['fecha_hora']);
+        });
+
+        // 5. Retornar la colección unificada respetando la estructura de paginación que espera React
+        return response()->json([
+            'data' => $historialCompleto,
+            'meta' => [
+                'total' => count($historialCompleto)
+            ]
+        ]);
     }
 
     /**
@@ -165,10 +210,23 @@ class IngresoController extends Controller
 
         if (!$validacionAmbiente['valido']) {
             return response()->json([
-                'message'           => 'El estudiante está habilitado, pero le corresponde ingresar en otro ambiente.',
+                'message'           => 'El estudiante está asignado a otra aula.',
                 'code'              => CodigoErrorVerificacion::AULA_INCORRECTA->value,
                 'error'             => CodigoErrorVerificacion::AULA_INCORRECTA->value,
                 'ambiente_asignado' => $validacionAmbiente['ambiente_asignado'],
+                'estudiante'        => $habilitacion->estudiante ? [
+                    'id'                   => $habilitacion->estudiante->id_estudiante,
+                    'id_estudiante'        => $habilitacion->estudiante->id_estudiante,
+                    'nombre'               => $habilitacion->estudiante->nombre,
+                    'nombres'              => $habilitacion->estudiante->nombre,
+                    'apellido'             => $habilitacion->estudiante->apellido,
+                    'apellidos'            => $habilitacion->estudiante->apellido,
+                    'ci'                   => $habilitacion->estudiante->ci,
+                    'codigo_universitario' => $habilitacion->estudiante->codigo_universitario,
+                    'codigo_sis'           => $habilitacion->estudiante->codigo_universitario,
+                    'url_foto'             => $habilitacion->estudiante->foto_url,
+                    'foto_url'             => $habilitacion->estudiante->foto_url,
+                ] : null,
             ], 422);
         }
 
