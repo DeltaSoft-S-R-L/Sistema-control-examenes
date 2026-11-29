@@ -11,9 +11,6 @@ use App\Http\Requests\StoreHabilitacionMasivaRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use App\Http\Resources\MotivoInhabilitacionResource;
-use App\Models\Examen;
-use App\Services\AuditService;
-use Illuminate\Support\Carbon;
 
 class HabilitacionController extends Controller
 {
@@ -43,8 +40,6 @@ class HabilitacionController extends Controller
                 'message' => 'No puede habilitar estudiantes fuera de sus materias y carreras asignadas.',
             ], 403);
         }
-
-        $this->validarAltaOrdinaria($request, (int) $data['id_examen'], $data['estado']);
 
         if ($data['estado'] === 'NO_HABILITADO') {
             $data['motivo_tipo'] = strtoupper($data['motivo_tipo'] ?? 'OTRO');
@@ -86,7 +81,6 @@ class HabilitacionController extends Controller
         }
 
         $estado = strtoupper($data['estado'] ?? 'HABILITADO');
-        $this->validarAltaOrdinaria($request, (int) $data['id_examen'], $estado);
         $motivo_tipo = null;
         $motivo_detalle = null;
         $inhabilitado_por = null;
@@ -136,51 +130,6 @@ class HabilitacionController extends Controller
     public function show(string $id)
     {
         return response()->json(Habilitacion::with(['estudiante', 'examen', 'reglasIndividuales'])->findOrFail($id));
-    }
-
-    public function autorizarExcepcion(Request $request, string $id)
-    {
-        $data = $request->validate(['motivo' => ['required', 'string', 'max:500']]);
-
-        $habilitacion = DB::transaction(function () use ($request, $id, $data) {
-            $habilitacion = Habilitacion::lockForUpdate()->findOrFail($id);
-            abort_unless($this->puedeGestionarEstudiante(
-                $request->user(), $habilitacion->id_examen, $habilitacion->id_estudiante
-            ), 403, 'No puede autorizar estudiantes fuera de sus materias y carreras asignadas.');
-
-            $examen = Examen::findOrFail($habilitacion->id_examen);
-            $fin = $this->inicioExamen($examen)->addMinutes($examen->duracion_minutos);
-            abort_if(
-                !in_array(strtoupper($examen->estado), ['PROGRAMADO', 'EN_CURSO'], true) || now()->gte($fin),
-                409,
-                'El examen debe estar programado o en curso y dentro del horario permitido.'
-            );
-            abort_if(
-                strtoupper($habilitacion->estado) !== 'NO_HABILITADO' || $habilitacion->ingreso()->exists(),
-                409,
-                'Solo se puede autorizar a un estudiante asociado, inhabilitado y sin ingreso previo.'
-            );
-
-            $habilitacion->update([
-                'estado' => 'HABILITADO',
-                'motivo_tipo' => null,
-                'motivo_detalle' => null,
-                'inhabilitado_por' => null,
-                'inhabilitado_at' => null,
-            ]);
-
-            AuditService::registrarAtomico('AUTORIZACION_EXCEPCIONAL', 'habilitacion', $id, [
-                'id_examen' => $habilitacion->id_examen,
-                'id_estudiante' => $habilitacion->id_estudiante,
-                'motivo' => $data['motivo'],
-                'estado_anterior' => 'NO_HABILITADO',
-                'estado_nuevo' => 'HABILITADO',
-            ], $request->user()->id_usuario);
-
-            return $habilitacion;
-        });
-
-        return response()->json($habilitacion);
     }
 
     public function update(Request $request, string $id)
@@ -238,14 +187,7 @@ class HabilitacionController extends Controller
             $data['inhabilitado_at'] = null;
         }
 
-        $habilitacion = DB::transaction(function () use ($habilitacion, $data, $rol) {
-            $habilitacion = Habilitacion::lockForUpdate()->findOrFail($habilitacion->getKey());
-            abort_if(
-                $rol === 'DOCENTE' && ($data['estado'] ?? null) === 'HABILITADO'
-                    && strtoupper($habilitacion->estado) !== 'HABILITADO',
-                409,
-                'Use la autorización excepcional para habilitar nuevamente al estudiante.'
-            );
+        $habilitacion = DB::transaction(function () use ($habilitacion, $data) {
             $habilitacion->update($data);
 
             return $habilitacion->fresh();
@@ -258,29 +200,6 @@ class HabilitacionController extends Controller
     {
         Habilitacion::findOrFail($id)->delete();
         return response()->json(['message' => 'Habilitación eliminada.']);
-    }
-
-    private function validarAltaOrdinaria(Request $request, int $idExamen, string $estado): void
-    {
-        if ($estado !== 'HABILITADO' || strtoupper((string) $request->user()->rol?->nombre) !== 'DOCENTE') {
-            return;
-        }
-
-        $examen = Examen::findOrFail($idExamen);
-        $inicio = $this->inicioExamen($examen);
-        $ahora = now();
-        $enHorario = $ahora->gte($inicio) && $ahora->lt($inicio->copy()->addMinutes($examen->duracion_minutos));
-        abort_if(
-            strtoupper($examen->estado) === 'EN_CURSO'
-                || (strtoupper($examen->estado) === 'PROGRAMADO' && $enHorario),
-            409,
-            'Durante el examen solo puede habilitar estudiantes ya asociados mediante autorización excepcional.'
-        );
-    }
-
-    private function inicioExamen(Examen $examen): Carbon
-    {
-        return Carbon::parse($examen->fecha->toDateString().' '.$examen->hora_inicio, 'America/La_Paz');
     }
 
     /**
