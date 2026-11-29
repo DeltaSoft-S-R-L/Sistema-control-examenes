@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Asignatura;
+use App\Models\AuditLog;
 use App\Models\Carrera;
 use App\Models\Estudiante;
 use App\Models\Examen;
@@ -11,14 +12,12 @@ use App\Models\Habilitacion;
 use App\Models\Rol;
 use App\Models\Usuario;
 use App\Utilities\PasswordHasher;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Tests\TestCase;
+use Illuminate\Support\Carbon;
+use Tests\Support\SQLiteSeguroTestCase;
 
-class DocenteControlIncidenciasTest extends TestCase
+class DocenteControlIncidenciasTest extends SQLiteSeguroTestCase
 {
-    use RefreshDatabase;
-
     public function test_docente_registra_y_consulta_incidencias_solo_de_su_carrera(): void
     {
         $sufijo = strtolower(bin2hex(random_bytes(4)));
@@ -85,12 +84,12 @@ class DocenteControlIncidenciasTest extends TestCase
             'correo' => "luis_{$sufijo}@example.com",
             'estado' => 'ACTIVO',
         ]);
-        Habilitacion::create([
+        $habilitacion = Habilitacion::create([
             'id_examen' => $examen->id_examen,
             'id_estudiante' => $estudianteAsignado->id_estudiante,
             'estado' => 'HABILITADO',
         ]);
-        Habilitacion::create([
+        $habilitacionAjena = Habilitacion::create([
             'id_examen' => $examen->id_examen,
             'id_estudiante' => $estudianteNoAsignado->id_estudiante,
             'estado' => 'HABILITADO',
@@ -133,6 +132,66 @@ class DocenteControlIncidenciasTest extends TestCase
         ], $headers)
             ->assertCreated()
             ->assertJsonPath('id_estudiante', $estudianteAsignado->id_estudiante);
+
+        $examen->update(['estado' => 'EN_CURSO', 'fecha' => '2026-11-20']);
+        $this->travelTo(Carbon::parse('2026-11-20 08:20:00', 'America/La_Paz'));
+        $habilitacion->update(['estado' => 'NO_HABILITADO']);
+        $documento = ['tipo' => 'CI', 'valor' => $estudianteAsignado->ci, 'examen_id' => $examen->id_examen];
+        $this->postJson('/api/verificaciones/documento', $documento, $headers)
+            ->assertOk()->assertJsonPath('habilitacion.habilitado', false);
+        $url = "/api/habilitaciones/{$habilitacion->id_habilitacion}/autorizacion-excepcional";
+        $this->postJson($url, [], $headers)->assertUnprocessable();
+        $this->postJson('/api/habilitaciones/999999/autorizacion-excepcional',
+            ['motivo' => 'Sin asociación'], $headers)->assertNotFound();
+        $this->postJson("/api/habilitaciones/{$habilitacionAjena->id_habilitacion}/autorizacion-excepcional",
+            ['motivo' => 'Revisión de documentos'], $headers)->assertForbidden();
+        $this->patchJson("/api/habilitaciones/{$habilitacion->id_habilitacion}",
+            ['estado' => 'HABILITADO'], $headers)->assertConflict();
+        $this->postJson($url, ['motivo' => 'Revisión de documentos'], $headers)
+            ->assertOk()->assertJsonPath('estado', 'HABILITADO');
+        $this->postJson('/api/verificaciones/documento', $documento, $headers)
+            ->assertOk()->assertJsonPath('habilitacion.habilitado', true);
+
+        $cuentaEstudiante = Usuario::create([
+            'nombre' => 'Ana', 'apellido' => 'Asignada',
+            'correo' => $estudianteAsignado->correo,
+            'username' => "estudiante_{$sufijo}",
+            'password_hash' => $docente->password_hash,
+            'id_rol' => Rol::where('nombre', 'ESTUDIANTE')->firstOrFail()->id_rol,
+            'estado' => 'ACTIVO',
+        ]);
+        $estudianteAsignado->update(['id_usuario' => $cuentaEstudiante->id_usuario]);
+        $tokenEstudiante = $cuentaEstudiante->createToken('perfil-estudiante')->plainTextToken;
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/api/estudiante/perfil', ['Authorization' => "Bearer {$tokenEstudiante}"])
+            ->assertOk()->assertJsonPath('examenes.0.estado_habilitacion', 'HABILITADO');
+        $this->app['auth']->forgetGuards();
+        $this->postJson($url, ['motivo' => 'Reintento'], $headers)->assertConflict();
+
+        $auditorias = AuditLog::where('accion', 'AUTORIZACION_EXCEPCIONAL')->get();
+        $this->assertCount(1, $auditorias);
+        $this->assertEquals($docente->id_usuario, $auditorias[0]->id_usuario);
+        $this->assertSame('Revisión de documentos', $auditorias[0]->informacion['motivo']);
+        $this->assertSame(now()->toDateTimeString(), $auditorias[0]->fecha_hora->toDateTimeString());
+
+        $conflictos = '/api/incidencias?pendientes=1&id_examen='.$examen->id_examen;
+        $pendientes = $this->getJson($conflictos, $headers)->assertOk()->json('data');
+        $id = $pendientes[0]['id_incidencia'];
+        $this->postJson("/api/incidencias/{$id}/resolucion", ['resolucion' => 'Documentación verificada'], $headers)
+            ->assertOk()->assertJsonPath('resuelto_por', $docente->id_usuario);
+        $this->postJson("/api/incidencias/{$id}/resolucion", ['resolucion' => 'Reintento'], $headers)->assertConflict();
+        $this->assertDatabaseHas('incidencia', ['id_incidencia' => $id, 'resolucion' => 'Documentación verificada']);
+        $this->getJson($conflictos, $headers)->assertOk()->assertJsonCount(count($pendientes) - 1, 'data');
+
+        $habilitacion->refresh()->update(['estado' => 'NO_HABILITADO']);
+        $this->travelTo(Carbon::parse('2026-11-20 09:30:00', 'America/La_Paz'));
+        $this->postJson($url, ['motivo' => 'Fuera de horario'], $headers)->assertConflict();
+        $this->assertSame('NO_HABILITADO', $habilitacion->fresh()->estado);
+
+        $this->travelTo(Carbon::parse('2026-11-20 07:50:00', 'America/La_Paz'));
+        $examen->update(['estado' => 'PROGRAMADO']);
+        $this->postJson($url, ['motivo' => 'Autorización previa al examen'], $headers)
+            ->assertOk()->assertJsonPath('estado', 'HABILITADO');
 
         // Registro de incidencia usando código SIS
         $this->postJson('/api/incidencias', [

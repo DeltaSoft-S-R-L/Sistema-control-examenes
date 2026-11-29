@@ -282,6 +282,7 @@ $this->assertSame(
 
 public function test_docente_puede_habilitar_solo_estudiantes_de_su_materia_y_carrera(): void
 {
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-16 07:30:00', 'America/La_Paz'));
     $sufijo = strtolower(Str::random(10));
     $rolDocente = Rol::firstOrCreate(
         ['nombre' => 'DOCENTE'],
@@ -381,6 +382,9 @@ public function test_docente_puede_habilitar_solo_estudiantes_de_su_materia_y_ca
     ]);
     $this->patchJson('/api/habilitaciones/' . $registroInhabilitado->id_habilitacion, [
         'estado' => 'HABILITADO',
+    ], ['Authorization' => "Bearer {$token}"])->assertConflict();
+    $this->postJson('/api/habilitaciones/' . $registroInhabilitado->id_habilitacion . '/autorizacion-excepcional', [
+        'motivo' => 'Documentación revisada',
     ], ['Authorization' => "Bearer {$token}"])->assertOk();
 
     $this->assertDatabaseHas('habilitacion', [

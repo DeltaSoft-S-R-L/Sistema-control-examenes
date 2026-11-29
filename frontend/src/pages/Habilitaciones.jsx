@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../services/api';
+import FormularioDecision from '../components/FormularioDecision';
+import { ROLES, tieneRol } from '../utils/auth';
 import MotivoInhabilitacionModal from '../components/habilitaciones/MotivoInhabilitacionModal';
 import RevocarHabilitacionModal from '../components/habilitaciones/RevocarHabilitacionModal';
 
@@ -21,6 +23,8 @@ export default function Habilitaciones() {
   const [mensaje, setMensaje] = useState(null);
   const [estudianteMotivo, setEstudianteMotivo] = useState(null);
   const [habilitacionPorRevocar, setHabilitacionPorRevocar] = useState(null);
+  const [autorizacion, setAutorizacion] = useState(null);
+  const esDocente = tieneRol(ROLES.DOCENTE);
 
   const cerrarMotivoInhabilitacion = useCallback(() => setEstudianteMotivo(null), []);
 
@@ -93,6 +97,7 @@ export default function Habilitaciones() {
   const paginaSeleccionada = idsPagina.length > 0 && idsPagina.every((id) => seleccionados.includes(id));
 
   const cambiarExamen = (event) => {
+    setAutorizacion(null);
     setIdExamen(event.target.value);
     setSeleccionados([]);
     setMensaje(null);
@@ -136,6 +141,11 @@ export default function Habilitaciones() {
     const porActualizar = estadosPrevios.filter(
       ({ habilitacion }) => String(habilitacion?.estado || '').toUpperCase() === 'NO_HABILITADO',
     );
+    if (esDocente && porActualizar.length) {
+      setMensaje({ tipo: 'warning', texto: 'Use Autorizar excepción en cada estudiante inhabilitado para registrar el motivo.' });
+      setGuardando(false);
+      return;
+    }
     const porCrear = estadosPrevios.filter(({ habilitacion }) => !habilitacion);
 
     const resultados = await Promise.allSettled([
@@ -324,6 +334,12 @@ export default function Habilitaciones() {
                           Ver motivo
                         </button>
                       )}
+                      {esDocente && inhabilitado && (
+                        <button type="button" className="btn btn-sm btn-outline-primary ms-2"
+                          onClick={() => setAutorizacion({ ...habilitacion, estudiante })}>
+                          Autorizar excepción
+                        </button>
+                      )}
                     </td>
                   </tr>;
                   })()
@@ -388,6 +404,19 @@ export default function Habilitaciones() {
       </div>
 
 
+      {autorizacion && (
+        <FormularioDecision key={autorizacion.id_habilitacion} modal
+          titulo="Autorizar excepción"
+          detalle={`${autorizacion.estudiante.nombre} ${autorizacion.estudiante.apellido} · ${examenes.find((examen) => String(examen.id_examen) === String(idExamen))?.nombre}`}
+          campo="motivo" etiqueta="Motivo de autorización" limite={500}
+          ruta={`/habilitaciones/${autorizacion.id_habilitacion}/autorizacion-excepcional`}
+          onClose={() => setAutorizacion(null)}
+          onSaved={() => {
+            setAutorizacion(null);
+            setMensaje({ tipo: 'success', texto: 'La autorización excepcional quedó registrada.' });
+            cargarHabilitaciones();
+          }} />
+      )}
       {estudianteMotivo && (
         <MotivoInhabilitacionModal
           estudiante={estudianteMotivo.estudiante}

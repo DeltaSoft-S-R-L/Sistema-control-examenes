@@ -193,6 +193,9 @@ class IncidenciaController extends Controller
         if ($request->has('tipo')) {
             $query->where('tipo', $request->tipo);
         }
+        if ($request->boolean('pendientes')) {
+            $query->whereNotNull('id_estudiante')->whereNull('resuelto_at');
+        }
         if ($request->filled('buscar')) {
             $termino = trim((string) $request->input('buscar'));
             $operador = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
@@ -246,6 +249,35 @@ class IncidenciaController extends Controller
             && !$this->docentePuedeGestionar($request, (int) $incidencia->id_examen, $incidencia->id_estudiante ? (int) $incidencia->id_estudiante : null)) {
             return response()->json(['message' => 'No tiene permisos para consultar esta incidencia.'], 403);
         }
+
+        return response()->json($incidencia);
+    }
+
+    public function resolver(Request $request, string $id)
+    {
+        $data = $request->validate(['resolucion' => ['required', 'string', 'max:2000']]);
+
+        $incidencia = DB::transaction(function () use ($request, $id, $data) {
+            $incidencia = Incidencia::lockForUpdate()->findOrFail($id);
+            abort_unless($incidencia->id_estudiante && $this->docentePuedeGestionar(
+                $request, $incidencia->id_examen, $incidencia->id_estudiante
+            ), 403, 'Solo puede resolver conflictos de estudiantes dentro de su asignación.');
+            abort_if($incidencia->resuelto_at, 409, 'Este conflicto ya fue resuelto.');
+
+            $incidencia->forceFill([
+                'resolucion' => $data['resolucion'],
+                'resuelto_por' => $request->user()->id_usuario,
+                'resuelto_at' => now(),
+            ])->save();
+
+            AuditService::registrarAtomico('RESOLUCION_CONFLICTO_EXAMEN', 'incidencia', $id, [
+                'id_examen' => $incidencia->id_examen,
+                'id_estudiante' => $incidencia->id_estudiante,
+                'resolucion' => $data['resolucion'],
+            ], $request->user()->id_usuario);
+
+            return $incidencia;
+        });
 
         return response()->json($incidencia);
     }
