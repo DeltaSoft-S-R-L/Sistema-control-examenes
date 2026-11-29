@@ -210,6 +210,8 @@ Route::get('/docente/mis-materias', [
     // El controlador valida el alcance del docente tanto al revocar como al
     // reactivar, siempre dentro de sus materias y carreras asignadas.
     Route::patch('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'update']);
+    Route::post('/habilitaciones/{id}/autorizacion-excepcional', [HabilitacionController::class, 'autorizarExcepcion'])
+        ->middleware('role:DOCENTE');
 
     // Consulta del motivo de inhabilitación por estudiante y examen 
     Route::get('/examenes/{examen}/estudiantes/{estudiante}/inhabilitacion', [HabilitacionController::class, 'consultarMotivo'])
@@ -266,6 +268,8 @@ Route::get('/docente/mis-materias', [
         Route::post('/incidencias/cambio-ambiente', [IncidenciaController::class, 'registrarCambioAmbiente']);
         Route::post('/incidencias', [IncidenciaController::class, 'store']);
     });
+    Route::post('/incidencias/{id}/resolucion', [IncidenciaController::class, 'resolver'])
+        ->middleware('role:DOCENTE');
 
     Route::middleware('permission:REGISTRAR_INCIDENCIAS')->group(function () {
         Route::put('/incidencias/{incidencia}', [IncidenciaController::class, 'update']);

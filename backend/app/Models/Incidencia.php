@@ -11,7 +11,7 @@ class Incidencia extends Model
     public $timestamps = false;
 
     protected $fillable = ['id_estudiante', 'id_examen', 'id_usuario', 'tipo', 'descripcion', 'fecha_hora'];
-    protected $casts = ['fecha_hora' => 'datetime'];
+    protected $casts = ['fecha_hora' => 'datetime', 'resuelto_at' => 'datetime'];
 
     public function estudiante()
     {
