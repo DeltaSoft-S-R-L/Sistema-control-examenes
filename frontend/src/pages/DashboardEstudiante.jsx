@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import api from "../services/api";
 import FotoEstudiante from "../components/estudiantes/FotoEstudiante";
+import MisExamenes from "../components/estudiantes/MisExamenes";
 
 export default function DashboardEstudiante() {
   const [perfil, setPerfil] = useState(null);
@@ -521,58 +522,8 @@ export default function DashboardEstudiante() {
           )}
         </section>
 
-        <section style={{ ...estilos.tarjeta, marginTop: "24px" }}>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "12px",
-              marginBottom: "20px",
-            }}
-          >
-            <h2 style={{ fontSize: "21px", margin: 0 }}>Mis exámenes</h2>
-            <span style={{ color: "#64748b", fontSize: "14px" }}>
-              {perfil.examenes?.length || 0} asignados
-            </span>
-          </div>
-
-          {perfil.examenes?.length ? (
-            <div className="table-responsive">
-              <table className="table align-middle mb-0">
-                <thead className="table-light">
-                  <tr>
-                    <th>Examen</th>
-                    <th>Asignatura</th>
-                    <th>Fecha</th>
-                    <th>Hora</th>
-                    <th>Duración</th>
-                    <th>Estado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {perfil.examenes.map((examen) => (
-                    <tr key={examen.id_examen}>
-                      <td className="fw-semibold">{examen.nombre}</td>
-                      <td>{examen.asignatura || "—"}</td>
-                      <td>{examen.fecha || "—"}</td>
-                      <td>{String(examen.hora_inicio || "—").slice(0, 5)}</td>
-                      <td>{examen.duracion_minutos ? `${examen.duracion_minutos} min` : "—"}</td>
-                      <td>
-                        <span className="badge text-bg-light border">
-                          {examen.estado_habilitacion || examen.estado || "—"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="text-muted mb-0">Todavía no tienes exámenes asignados.</p>
-          )}
-        </section>
+        {/* Sección de Mis Exámenes (Issue #225) */}
+        <MisExamenes qrSvg={qr?.qr_svg} />
       </div>
     </main>
   );
