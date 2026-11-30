@@ -67,6 +67,14 @@ Route::get('/estudiante/perfil', [
     PerfilEstudianteController::class,
     'mostrar'
 ])->middleware('role:ESTUDIANTE');
+Route::get('/estudiante/examenes', [
+    PerfilEstudianteController::class,
+    'misExamenes'
+])->middleware('role:ESTUDIANTE');
+Route::get('/estudiante/examenes/{id}', [
+    PerfilEstudianteController::class,
+    'detalleExamen'
+])->middleware('role:ESTUDIANTE');
 Route::get('/estudiante/qr', [
     PerfilEstudianteController::class,
     'generarQr'
