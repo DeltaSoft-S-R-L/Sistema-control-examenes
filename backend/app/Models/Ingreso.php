@@ -15,6 +15,8 @@ class Ingreso extends Model
         'id_habilitacion',
         'id_asignacion_ambiente',
         'id_usuario',
+        'tipo_ingreso',
+        'id_audit_log_autorizacion_excepcional',
     ];
 
     protected $casts = [
@@ -76,6 +78,15 @@ class Ingreso extends Model
             Expulsion::class,
             'id_ingreso',
             'id_ingreso'
+        );
+    }
+
+    public function autorizacionExcepcional()
+    {
+        return $this->belongsTo(
+            AuditLog::class,
+            'id_audit_log_autorizacion_excepcional',
+            'id_audit_log'
         );
     }
 }

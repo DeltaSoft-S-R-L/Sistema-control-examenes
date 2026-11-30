@@ -200,6 +200,23 @@ export default function StudentCard({
             <i className="bi bi-door-open-fill me-1"></i>ACCESO AUTORIZADO
           </span>
         </div>
+        {habilitacion.autorizacion_excepcional && (
+          <div className="alert alert-warning text-start py-2 mb-3" role="status">
+            <strong>Autorización excepcional validada</strong>
+            <div className="small mt-1">
+              Motivo: {habilitacion.autorizacion_excepcional.motivo || 'No especificado'}
+            </div>
+            <div className="small">
+              Autorizó: {habilitacion.autorizacion_excepcional.autorizado_por?.nombre || 'Docente'}
+              {habilitacion.autorizacion_excepcional.fecha_hora && (
+                <> · {new Date(habilitacion.autorizacion_excepcional.fecha_hora).toLocaleString('es-BO')}</>
+              )}
+            </div>
+            <div className="small fw-semibold mt-1">
+              El ingreso se registra automáticamente tras validar el aula.
+            </div>
+          </div>
+        )}
 
         {/* Datos del estudiante */}
         <div className="bg-white rounded-3 p-3 text-start shadow-sm mb-4 border border-success-subtle">

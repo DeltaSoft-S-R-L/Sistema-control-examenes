@@ -268,3 +268,81 @@ describe('Pruebas de interfaz de usuario - Respuesta de Examen No Correspondient
     expect(screen.queryByText(/ACCESO AUTORIZADO/i)).not.toBeInTheDocument();
   });
 });
+
+it('registra automáticamente y distingue el ingreso tras una autorización excepcional', async () => {
+  vi.clearAllMocks();
+  window.HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
+  const user = userEvent.setup();
+  let lecturasIngresos = 0;
+  const ingresoExcepcional = {
+    id_ingreso: 33,
+    id_examen: 101,
+    id_habilitacion: 55,
+    id_asignacion_ambiente: '12',
+    id_usuario: 9,
+    tipo_ingreso: 'EXCEPCIONAL',
+    fecha_hora: '2026-11-20T08:25:00-04:00',
+    autorizacion_excepcional: {
+      id_audit_log: 99,
+      motivo: 'Documentación verificada en puerta',
+      fecha_hora: '2026-11-20T08:24:00-04:00',
+      autorizado_por: { id_usuario: 7, nombre: 'Docente Prueba' },
+    },
+    usuario: { id_usuario: 9, nombre: 'Control', apellido: 'Prueba' },
+    habilitacion: {
+      estudiante: { nombre: 'Carlos', apellido: 'Fernández', ci: '8877665', codigo_universitario: '202099999' },
+    },
+    asignacion_ambiente: { ambiente: { nombre: 'Aula 12' } },
+  };
+
+  api.get.mockImplementation((url) => {
+    if (url === '/examenes') {
+      return Promise.resolve({ data: [{
+        id_examen: 101,
+        nombre: 'Primer Parcial - Ingeniería de Software',
+        fecha: '2026-11-20',
+        hora_inicio: '08:00',
+        asignaciones_ambiente: [{ id_asignacion_ambiente: 12, ambiente: { nombre: 'Aula 12' } }],
+      }] });
+    }
+    if (url.startsWith('/ingresos')) {
+      lecturasIngresos += 1;
+      return Promise.resolve({ data: { data: lecturasIngresos > 1 ? [ingresoExcepcional] : [] } });
+    }
+    return Promise.resolve({ data: [] });
+  });
+
+  api.post
+    .mockResolvedValueOnce({ data: {
+      metodo: 'CI',
+      estudiante: { id: 44, nombres: 'Carlos', apellidos: 'Fernández', ci: '8877665', codigo_sis: '202099999' },
+      examen: { id: 101, asignatura: 'Ingeniería de Software' },
+      habilitacion: {
+        id_habilitacion: 55,
+        id_asignacion_ambiente: 12,
+        estado: 'HABILITADO',
+        habilitado: true,
+        autorizacion_excepcional: ingresoExcepcional.autorizacion_excepcional,
+      },
+    } })
+    .mockResolvedValueOnce({ data: ingresoExcepcional });
+
+  render(<ControlIngreso />);
+  await screen.findByText(/Primer Parcial - Ingeniería de Software/i);
+  await user.type(screen.getByPlaceholderText(/Ej. 1234567/i), '8877665');
+  await user.click(screen.getByRole('button', { name: /Verificar Estudiante/i }));
+
+  await screen.findByRole('button', { name: /Ingreso Registrado Exitosamente/i });
+  await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+  expect(api.post.mock.calls[1][0]).toBe('/ingresos/confirmar');
+  expect(api.post.mock.calls[1][1]).toEqual({
+    id_examen: 101,
+    id_habilitacion: 55,
+    id_asignacion_ambiente: '12',
+  });
+
+  expect(await screen.findByText('EXCEPCIONAL')).toBeInTheDocument();
+  expect((await screen.findAllByText(/Documentación verificada en puerta/i)).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText(/Docente Prueba/i)).length).toBeGreaterThan(0);
+  expect(screen.getByText(/Control Prueba/i)).toBeInTheDocument();
+});
