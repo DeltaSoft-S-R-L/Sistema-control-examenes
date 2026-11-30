@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import api from '../services/api';
+import FormularioDecision from '../components/FormularioDecision';
+import { ROLES, tieneRol } from '../utils/auth';
 
 const tipos = [
   ['CAMBIO_AMBIENTE', 'Cambio de ambiente'],
@@ -17,6 +19,11 @@ export default function Incidencias() {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const [mensaje, setMensaje] = useState('');
+  const [pendientes, setPendientes] = useState(false);
+  const [pagina, setPagina] = useState(1);
+  const [ultimaPagina, setUltimaPagina] = useState(1);
+  const [porResolver, setPorResolver] = useState(null);
+  const esDocente = tieneRol(ROLES.DOCENTE);
   const [form, setForm] = useState({ id_examen: '', id_estudiante: '', id_asignacion_ambiente: '', tipo: '', descripcion: '' });
   const examenActual = examenes.find((examen) => String(examen.id_examen) === form.id_examen);
   const ambientesExamen = examenActual?.asignaciones_ambiente || [];
@@ -24,15 +31,18 @@ export default function Incidencias() {
   const cargar = useCallback(async () => {
     setCargando(true); setError('');
     try {
-      const params = {};
+      const params = { page: pagina };
       if (examenFiltro) params.id_examen = examenFiltro;
+      if (pendientes) params.pendientes = 1;
       if (buscar.trim()) params.buscar = buscar.trim();
       const { data } = await api.get('/incidencias', { params });
       setIncidencias(data.data || []);
+      setUltimaPagina(data.last_page || 1);
+      if (pagina > (data.last_page || 1)) setPagina(data.last_page || 1);
     } catch (err) {
       setError(err.response?.data?.message || 'No se pudieron cargar las incidencias.');
     } finally { setCargando(false); }
-  }, [examenFiltro, buscar]);
+  }, [examenFiltro, buscar, pendientes, pagina]);
 
   useEffect(() => { api.get('/examenes', { params: { per_page: 100 } }).then(({ data }) => setExamenes(data.data || data || [])).catch(() => setError('No se pudieron cargar los exámenes.')); }, []);
   useEffect(() => { cargar(); }, [cargar]);
@@ -74,11 +84,52 @@ export default function Incidencias() {
       <div className="col-12"><label className="form-label" htmlFor="inc-descripcion">Motivo y respaldo / autoridad que autorizó *</label><textarea id="inc-descripcion" className="form-control" rows="3" maxLength="2000" required value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} placeholder="Describa lo ocurrido y la autorización recibida, si corresponde." /></div>
       <div className="col-12 d-flex justify-content-end"><button className="btn btn-primary" disabled={guardando}>{guardando ? 'Guardando…' : 'Registrar incidencia'}</button></div>
     </div></form>
-    <section className="card border-0 shadow-sm"><div className="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2"><h3 className="h5 fw-semibold mb-0">Eventos registrados</h3><div className="d-flex gap-2"><select className="form-select form-select-sm" aria-label="Filtrar por examen" value={examenFiltro} onChange={(e) => setExamenFiltro(e.target.value)}><option value="">Todos los exámenes</option>{examenes.map((e) => <option key={e.id_examen} value={e.id_examen}>{e.nombre}</option>)}</select><input className="form-control form-control-sm" aria-label="Buscar incidencias" placeholder="Buscar detalle o estudiante" value={buscar} onChange={(e) => setBuscar(e.target.value)} /></div></div>
-      <div className="table-responsive"><table className="table table-hover align-middle mb-0"><thead className="table-light"><tr><th>Fecha y hora</th><th>Examen</th><th>Estudiante</th><th>Tipo</th><th>Descripción</th><th>Registrado por</th></tr></thead><tbody>
-        {incidencias.map((i) => <tr key={i.id_incidencia}><td>{i.fecha_hora ? new Date(i.fecha_hora).toLocaleString() : '—'}</td><td>{i.examen?.nombre || `#${i.id_examen}`}</td><td>{i.estudiante ? `${i.estudiante.apellido || ''} ${i.estudiante.nombre || ''}`.trim() : '—'}</td><td>{i.tipo}</td><td className="text-break">{i.descripcion}</td><td>{i.usuario?.nombre || '—'}</td></tr>)}
-        {!cargando && incidencias.length === 0 && <tr><td colSpan="6" className="text-center text-muted py-4">No hay incidencias para los filtros seleccionados.</td></tr>}
-        {cargando && <tr><td colSpan="6" className="text-center py-4">Cargando…</td></tr>}
-      </tbody></table></div></section>
+    <section className="card border-0 shadow-sm"><div className="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2"><h3 className="h5 fw-semibold mb-0">Eventos registrados</h3><div className="d-flex gap-2"><select className="form-select form-select-sm" aria-label="Filtrar por examen" value={examenFiltro} onChange={(event) => { setExamenFiltro(event.target.value); setPagina(1); }}><option value="">Todos los exámenes</option>{examenes.map((e) => <option key={e.id_examen} value={e.id_examen}>{e.nombre}</option>)}</select><input className="form-control form-control-sm" aria-label="Buscar incidencias" placeholder="Buscar detalle o estudiante" value={buscar} onChange={(event) => { setBuscar(event.target.value); setPagina(1); }} /></div></div>
+      {esDocente && (
+        <label className="form-check mx-3 my-2">
+          <input className="form-check-input" type="checkbox" checked={pendientes}
+            onChange={(event) => { setPendientes(event.target.checked); setPagina(1); }} />
+          Solo conflictos pendientes
+        </label>
+      )}
+      {porResolver && (
+        <FormularioDecision key={porResolver.id_incidencia} titulo="Resolver conflicto"
+          detalle={porResolver.descripcion} campo="resolucion" etiqueta="Resolución" limite={2000}
+          ruta={`/incidencias/${porResolver.id_incidencia}/resolucion`}
+          onClose={() => setPorResolver(null)}
+          onSaved={() => {
+            setPorResolver(null);
+            setMensaje('La resolución quedó registrada.');
+            cargar();
+          }} />
+      )}
+      <div className="table-responsive"><table className="table table-hover align-middle mb-0"><thead className="table-light"><tr><th>Fecha y hora</th><th>Examen</th><th>Estudiante</th><th>Tipo</th><th>Descripción</th><th>Registrado por</th><th>Resolución</th></tr></thead><tbody>
+        {incidencias.map((i) => (
+          <tr key={i.id_incidencia}>
+            <td>{i.fecha_hora ? new Date(i.fecha_hora).toLocaleString() : '—'}</td>
+            <td>{i.examen?.nombre || `#${i.id_examen}`}</td>
+            <td>{i.estudiante ? `${i.estudiante.apellido || ''} ${i.estudiante.nombre || ''}`.trim() : '—'}</td>
+            <td>{i.tipo}</td><td className="text-break">{i.descripcion}</td><td>{i.usuario?.nombre || '—'}</td>
+            <td className="text-break">
+              {i.resuelto_at ? <>{i.resolucion}<small className="d-block text-muted">{new Date(i.resuelto_at).toLocaleString()}</small></>
+                : esDocente && i.id_estudiante ? (
+                  <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => setPorResolver(i)}>Resolver</button>
+                ) : i.id_estudiante ? 'Pendiente' : '—'}
+            </td>
+          </tr>
+        ))}
+        {!cargando && incidencias.length === 0 && <tr><td colSpan="7" className="text-center text-muted py-4">No hay incidencias para los filtros seleccionados.</td></tr>}
+        {cargando && <tr><td colSpan="7" className="text-center py-4">Cargando…</td></tr>}
+      </tbody></table></div>
+      {ultimaPagina > 1 && (
+        <nav className="card-footer d-flex align-items-center gap-3" aria-label="Páginas de incidencias">
+          <button type="button" className="btn btn-sm btn-outline-secondary" disabled={cargando || pagina <= 1}
+            onClick={() => setPagina(pagina - 1)}>Anterior</button>
+          <span>Página {pagina} de {ultimaPagina}</span>
+          <button type="button" className="btn btn-sm btn-outline-secondary" disabled={cargando || pagina >= ultimaPagina}
+            onClick={() => setPagina(pagina + 1)}>Siguiente</button>
+        </nav>
+      )}
+    </section>
   </div>;
 }

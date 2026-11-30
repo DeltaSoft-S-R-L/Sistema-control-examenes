@@ -208,6 +208,7 @@ Route::get('/docente/mis-materias', [
         Route::get('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'show']);
         // El controlador limita al docente a sus materias y carreras asignadas.
         Route::patch('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'update']);
+        Route::post('/habilitaciones/{id}/autorizacion-excepcional', [HabilitacionController::class, 'autorizarExcepcion']);
         Route::post('/habilitaciones', [HabilitacionController::class, 'store'])
             ->middleware('habilitaciones');
         Route::post('/habilitaciones/masiva', [HabilitacionController::class, 'storeMasiva'])
@@ -261,6 +262,8 @@ Route::get('/docente/mis-materias', [
         Route::post('/incidencias/cambio-ambiente', [IncidenciaController::class, 'registrarCambioAmbiente']);
         Route::post('/incidencias', [IncidenciaController::class, 'store']);
     });
+    Route::post('/incidencias/{id}/resolucion', [IncidenciaController::class, 'resolver'])
+        ->middleware('role:DOCENTE');
 
     Route::middleware(['role:DOCENTE,CONTROL_INGRESO', 'permission:REGISTRAR_INCIDENCIAS'])->group(function () {
         Route::put('/incidencias/{incidencia}', [IncidenciaController::class, 'update']);
