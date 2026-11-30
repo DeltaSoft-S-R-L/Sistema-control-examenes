@@ -233,7 +233,7 @@ export default function ControlIngreso() {
         examen_id: examenSeleccionado,
       });
 
-      await guardarResultadoVerificacion(res.data);
+      const resultadoVerificado = await guardarResultadoVerificacion(res.data);
 
       const estado =
         res.data?.habilitacion?.estado ||
@@ -242,6 +242,9 @@ export default function ControlIngreso() {
 
       if (String(estado).toUpperCase() !== "HABILITADO") {
         dispararAlertaRechazo();
+      } else if (res.data?.habilitacion?.autorizacion_excepcional) {
+        setLoading(false);
+        await handleConfirmarIngreso(resultadoVerificado);
       } else {
         setLoading(false);
       }
@@ -276,7 +279,7 @@ export default function ControlIngreso() {
         examen_id: examenSeleccionado,
       });
 
-      await guardarResultadoVerificacion(res.data);
+      const resultadoVerificado = await guardarResultadoVerificacion(res.data);
       detenerCamara();
 
       const estado =
@@ -286,6 +289,9 @@ export default function ControlIngreso() {
 
       if (String(estado).toUpperCase() !== "HABILITADO") {
         dispararAlertaRechazo();
+      } else if (res.data?.habilitacion?.autorizacion_excepcional) {
+        setLoading(false);
+        await handleConfirmarIngreso(resultadoVerificado);
       } else {
         setLoading(false);
       }
@@ -336,15 +342,15 @@ export default function ControlIngreso() {
     }
   };
 
-  const handleConfirmarIngreso = async () => {
+  const handleConfirmarIngreso = async (verificacion = resultado) => {
     if (confirmandoIngreso || ingresoConfirmado) return;
 
-    const idExamen = resultado?.examen?.id_examen || examenSeleccionado;
+    const idExamen = verificacion?.examen?.id_examen || examenSeleccionado;
 
-    const idHabilitacion = resultado?.habilitacion?.id_habilitacion;
+    const idHabilitacion = verificacion?.habilitacion?.id_habilitacion;
 
     const idAsignacionAmbiente =
-      asignacionSeleccionada || resultado?.habilitacion?.id_asignacion_ambiente;
+      asignacionSeleccionada || verificacion?.habilitacion?.id_asignacion_ambiente;
 
     if (!idExamen || !idHabilitacion || !idAsignacionAmbiente) {
       setErrorAlerta(
@@ -441,7 +447,7 @@ export default function ControlIngreso() {
       );
     }
 
-    setResultado({
+    const resultadoNormalizado = {
       metodo: verificacion.metodo,
       estudiante: {
         id_estudiante: idEstudiante,
@@ -466,7 +472,10 @@ export default function ControlIngreso() {
         hora_inicio: examenVerificado.hora,
       },
       habilitacion,
-    });
+    };
+
+    setResultado(resultadoNormalizado);
+    return resultadoNormalizado;
   };
   return (
     <div
@@ -778,7 +787,7 @@ export default function ControlIngreso() {
                 resultado.fecha_consulta ||
                 resultado.timestamp
               }
-              onConfirmarIngreso={handleConfirmarIngreso}
+              onConfirmarIngreso={() => handleConfirmarIngreso()}
               confirmandoIngreso={confirmandoIngreso}
               ingresoConfirmado={ingresoConfirmado}
               examenSeleccionado={examenActivo}

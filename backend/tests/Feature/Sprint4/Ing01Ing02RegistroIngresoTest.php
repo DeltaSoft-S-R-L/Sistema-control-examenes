@@ -191,6 +191,7 @@ class Ing01Ing02RegistroIngresoTest extends TestCase
                 'id_habilitacion'        => $this->habilitacionValida->id_habilitacion,
                 'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
                 'id_usuario'             => $this->controlUser->id_usuario,
+                'tipo_ingreso'           => 'NORMAL',
             ]);
 
         // Verificación en base de datos: id_usuario debe ser exactamente el del operador autenticado
@@ -207,6 +208,77 @@ class Ing01Ing02RegistroIngresoTest extends TestCase
             'entidad'    => 'ingreso',
             'id_usuario' => $this->controlUser->id_usuario,
         ]);
+    }
+
+    public function test_autorizacion_excepcional_activa_se_registra_como_ingreso_excepcional_y_unico(): void
+    {
+        $this->examen->update(['estado' => 'EN_CURSO']);
+        $this->travelTo(Carbon::parse('2026-11-20 08:20:00', 'America/La_Paz'));
+
+        $headersDocente = [
+            'Authorization' => "Bearer {$this->docenteToken}",
+            'Accept' => 'application/json',
+        ];
+        $headersControl = [
+            'Authorization' => "Bearer {$this->controlToken}",
+            'Accept' => 'application/json',
+        ];
+
+        $this->postJson(
+            "/api/habilitaciones/{$this->habilitacionInvalida->id_habilitacion}/autorizacion-excepcional",
+            ['motivo' => 'Documentación verificada en puerta'],
+            $headersDocente
+        )->assertOk()->assertJsonPath('estado', 'HABILITADO');
+
+        $autorizacion = AuditLog::where('accion', 'AUTORIZACION_EXCEPCIONAL')
+            ->where('entidad', 'habilitacion')
+            ->where('id_registro', (string) $this->habilitacionInvalida->id_habilitacion)
+            ->firstOrFail();
+
+        $this->app['auth']->forgetGuards();
+        $this->postJson('/api/verificaciones/documento', [
+            'tipo' => 'CI',
+            'valor' => $this->estudianteInhabilitado->ci,
+            'examen_id' => $this->examen->id_examen,
+        ], $headersControl)
+            ->assertOk()
+            ->assertJsonPath('habilitacion.estado', 'HABILITADO')
+            ->assertJsonPath('habilitacion.autorizacion_excepcional.id_audit_log', $autorizacion->id_audit_log)
+            ->assertJsonPath('habilitacion.autorizacion_excepcional.motivo', 'Documentación verificada en puerta')
+            ->assertJsonPath('habilitacion.autorizacion_excepcional.autorizado_por.id_usuario', $this->docenteUser->id_usuario);
+
+        $this->app['auth']->forgetGuards();
+        $this->postJson('/api/ingresos/confirmar', [
+            'id_examen' => $this->examen->id_examen,
+            'id_habilitacion' => $this->habilitacionInvalida->id_habilitacion,
+            'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
+        ], $headersControl)
+            ->assertCreated()
+            ->assertJsonPath('tipo_ingreso', 'EXCEPCIONAL')
+            ->assertJsonPath('id_usuario', $this->controlUser->id_usuario)
+            ->assertJsonPath('autorizacion_excepcional.id_audit_log', $autorizacion->id_audit_log)
+            ->assertJsonPath('autorizacion_excepcional.motivo', 'Documentación verificada en puerta')
+            ->assertJsonPath('autorizacion_excepcional.autorizado_por.id_usuario', $this->docenteUser->id_usuario);
+
+        $this->assertDatabaseHas('ingreso', [
+            'id_habilitacion' => $this->habilitacionInvalida->id_habilitacion,
+            'id_usuario' => $this->controlUser->id_usuario,
+            'tipo_ingreso' => 'EXCEPCIONAL',
+            'id_audit_log_autorizacion_excepcional' => $autorizacion->id_audit_log,
+        ]);
+
+        $this->postJson('/api/verificaciones/documento', [
+            'tipo' => 'CI',
+            'valor' => $this->estudianteInhabilitado->ci,
+            'examen_id' => $this->examen->id_examen,
+        ], $headersControl)->assertOk()->assertJsonPath('habilitacion.estado', 'REINGRESO');
+
+        $this->postJson('/api/ingresos', [
+            'id_examen' => $this->examen->id_examen,
+            'id_habilitacion' => $this->habilitacionInvalida->id_habilitacion,
+            'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
+        ], $headersControl)->assertStatus(409);
+        $this->assertSame(1, Ingreso::where('id_habilitacion', $this->habilitacionInvalida->id_habilitacion)->count());
     }
 
     /**

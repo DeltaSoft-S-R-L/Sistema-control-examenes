@@ -15,6 +15,7 @@ use App\Models\Ingreso;
 use App\Models\IntentoIngreso;
 use App\Services\AmbienteValidacionService;
 use App\Services\AuditService;
+use App\Services\HabilitacionService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,7 +29,13 @@ class IngresoController extends Controller
     {
         // Incluir ingresos confirmados y rechazos, manteniendo el historial limitado
         // a las materias y carreras asignadas cuando consulta un docente.
-        $queryIngresos = Ingreso::with(['habilitacion.estudiante', 'asignacionAmbiente.ambiente', 'usuario', 'expulsion']);
+        $queryIngresos = Ingreso::with([
+            'habilitacion.estudiante',
+            'asignacionAmbiente.ambiente',
+            'usuario',
+            'expulsion',
+            'autorizacionExcepcional.usuario',
+        ]);
         $queryIntentos = IntentoIngreso::with(['estudiante', 'usuario']);
         $usuario = $request->user();
 
@@ -281,11 +288,32 @@ class IngresoController extends Controller
         // 7. Persistencia transaccional atómica de ingreso + auditoría forzando reloj del servidor now() (ING-02 / ING-03)
         try {
             $ingreso = DB::transaction(function () use ($validated, $habilitacion, $idUsuario) {
+                // Releer con bloqueo: una autorización puede revocarse después de
+                // verificar la identidad y antes de confirmar el ingreso.
+                $habilitacionActual = Habilitacion::lockForUpdate()
+                    ->findOrFail($validated['id_habilitacion']);
+
+                abort_unless(
+                    (int) $habilitacionActual->id_examen === (int) $validated['id_examen'],
+                    422,
+                    'La habilitación no corresponde a este examen.'
+                );
+                abort_unless(
+                    strtoupper(trim((string) $habilitacionActual->estado)) === 'HABILITADO',
+                    403,
+                    'El estudiante ya no está habilitado para ingresar a este examen.'
+                );
+
+                $autorizacionExcepcional = HabilitacionService::obtenerAutorizacionExcepcionalActiva($habilitacionActual);
+                $tipoIngreso = $autorizacionExcepcional ? 'EXCEPCIONAL' : 'NORMAL';
+
                 $nuevoIngreso = Ingreso::create([
                     'id_examen'              => (int) $validated['id_examen'],
                     'id_habilitacion'        => (int) $validated['id_habilitacion'],
                     'id_asignacion_ambiente' => (int) $validated['id_asignacion_ambiente'],
                     'id_usuario'             => (int) $idUsuario,
+                    'tipo_ingreso'           => $tipoIngreso,
+                    'id_audit_log_autorizacion_excepcional' => $autorizacionExcepcional?->id_audit_log,
                     'fecha_hora'             => now(),
                 ]);
 
@@ -295,10 +323,12 @@ class IngresoController extends Controller
                     entidad: 'ingreso',
                     idRegistro: (string) $nuevoIngreso->id_ingreso,
                     informacion: [
-                        'id_estudiante'          => $habilitacion->id_estudiante,
+                        'id_estudiante'          => $habilitacionActual->id_estudiante,
                         'id_examen'              => (int) $validated['id_examen'],
                         'id_asignacion_ambiente' => (int) $validated['id_asignacion_ambiente'],
                         'id_habilitacion'        => (int) $validated['id_habilitacion'],
+                        'tipo_ingreso'           => $tipoIngreso,
+                        'id_audit_log_autorizacion_excepcional' => $autorizacionExcepcional?->id_audit_log,
                         'fecha_hora'             => $nuevoIngreso->fecha_hora?->toIso8601String() ?? (string) $nuevoIngreso->fecha_hora,
                     ],
                     idUsuario: $idUsuario
@@ -325,7 +355,12 @@ class IngresoController extends Controller
             throw $e;
         }
 
-        $ingreso->loadMissing(['habilitacion.estudiante', 'asignacionAmbiente.ambiente', 'usuario']);
+        $ingreso->loadMissing([
+            'habilitacion.estudiante',
+            'asignacionAmbiente.ambiente',
+            'usuario',
+            'autorizacionExcepcional.usuario',
+        ]);
 
         return (new IngresoResource($ingreso))
             ->response()
@@ -400,7 +435,13 @@ class IngresoController extends Controller
 
     public function show(string $id)
     {
-        $ingreso = Ingreso::with(['habilitacion.estudiante', 'asignacionAmbiente.ambiente', 'usuario', 'expulsion'])->findOrFail($id);
+        $ingreso = Ingreso::with([
+            'habilitacion.estudiante',
+            'asignacionAmbiente.ambiente',
+            'usuario',
+            'expulsion',
+            'autorizacionExcepcional.usuario',
+        ])->findOrFail($id);
         $usuario = request()->user();
         if (strtoupper((string) $usuario?->rol?->nombre) === 'DOCENTE'
             && !$this->docentePuedeControlar((int) $ingreso->id_examen, (int) $ingreso->habilitacion?->id_estudiante, (int) $usuario->id_usuario)) {
