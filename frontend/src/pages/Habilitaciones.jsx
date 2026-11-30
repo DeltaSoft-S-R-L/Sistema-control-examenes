@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../services/api';
 import FormularioDecision from '../components/FormularioDecision';
 import { ROLES, tieneRol } from '../utils/auth';
@@ -6,11 +6,21 @@ import MotivoInhabilitacionModal from '../components/habilitaciones/MotivoInhabi
 import RevocarHabilitacionModal from '../components/habilitaciones/RevocarHabilitacionModal';
 
 const obtenerDatos = (respuesta) => respuesta.data.data || respuesta.data || [];
+const estadoNormalizado = (habilitacion) => String(habilitacion?.estado || '').trim().toUpperCase();
+const mensajeDeError = (error) => {
+  const respuesta = error?.response?.data;
+  const mensajeValidacion = respuesta?.errors
+    ? Object.values(respuesta.errors).flat().find(Boolean)
+    : null;
+
+  return mensajeValidacion || respuesta?.message || null;
+};
 
 export default function Habilitaciones() {
   const [examenes, setExamenes] = useState([]);
   const [estudiantes, setEstudiantes] = useState([]);
   const [habilitaciones, setHabilitaciones] = useState([]);
+  const solicitudHabilitaciones = useRef(0);
   const [idExamen, setIdExamen] = useState('');
   const [seleccionados, setSeleccionados] = useState([]);
   const [buscar, setBuscar] = useState('');
@@ -72,6 +82,7 @@ export default function Habilitaciones() {
   }, [pagina, terminoAplicado, idAsignaturaExamen]);
 
   const cargarHabilitaciones = useCallback(async () => {
+    const numeroSolicitud = ++solicitudHabilitaciones.current;
     if (!idExamen) {
       setHabilitaciones([]);
       return;
@@ -82,10 +93,15 @@ export default function Habilitaciones() {
         // Una sola consulta por examen permite mostrar ambos estados en la tabla.
         params: { id_examen: idExamen, per_page: 1000 },
       });
+      if (numeroSolicitud !== solicitudHabilitaciones.current) return;
       setHabilitaciones(obtenerDatos(respuesta));
     } catch (error) {
+      if (numeroSolicitud !== solicitudHabilitaciones.current) return;
       console.error('Error al obtener habilitaciones:', error);
-      setMensaje({ tipo: 'danger', texto: 'No se pudieron cargar las habilitaciones del examen.' });
+      setMensaje({
+        tipo: 'danger',
+        texto: mensajeDeError(error) || 'No se pudieron cargar las habilitaciones del examen.',
+      });
     }
   }, [idExamen]);
 
@@ -104,8 +120,10 @@ export default function Habilitaciones() {
   const paginaSeleccionada = idsPagina.length > 0 && idsPagina.every((id) => seleccionados.includes(id));
 
   const cambiarExamen = (event) => {
+    solicitudHabilitaciones.current += 1;
     setAutorizacion(null);
     setIdExamen(event.target.value);
+    setHabilitaciones([]);
     setPagina(1);
     setSeleccionados([]);
     setMensaje(null);
@@ -136,6 +154,7 @@ export default function Habilitaciones() {
   const habilitarSeleccionados = async () => {
     if (!idExamen || seleccionados.length === 0) return;
 
+    const idExamenGuardado = Number(idExamen);
     setGuardando(true);
     setMensaje(null);
 
@@ -144,10 +163,10 @@ export default function Habilitaciones() {
       habilitacion: habilitacionesPorEstudiante.get(Number(idEstudiante)),
     }));
     const yaHabilitados = estadosPrevios.filter(
-      ({ habilitacion }) => String(habilitacion?.estado || '').toUpperCase() === 'HABILITADO',
+      ({ habilitacion }) => estadoNormalizado(habilitacion) === 'HABILITADO',
     ).length;
     const porActualizar = estadosPrevios.filter(
-      ({ habilitacion }) => String(habilitacion?.estado || '').toUpperCase() === 'NO_HABILITADO',
+      ({ habilitacion }) => estadoNormalizado(habilitacion) === 'NO_HABILITADO',
     );
     if (esDocente && porActualizar.length) {
       setMensaje({ tipo: 'warning', texto: 'Use Autorizar excepción en cada estudiante inhabilitado para registrar el motivo.' });
@@ -156,17 +175,24 @@ export default function Habilitaciones() {
     }
     const porCrear = estadosPrevios.filter(({ habilitacion }) => !habilitacion);
 
-    const resultados = await Promise.allSettled([
-      ...porActualizar.map(({ habilitacion }) => api.patch(
-        `/habilitaciones/${habilitacion.id_habilitacion}`,
-        { estado: 'HABILITADO' },
-      )),
-      ...porCrear.map(({ idEstudiante }) => api.post('/habilitaciones', {
-        id_estudiante: idEstudiante,
-        id_examen: Number(idExamen),
-        estado: 'HABILITADO',
+    const operaciones = [
+      ...porActualizar.map(({ idEstudiante, habilitacion }) => ({
+        idEstudiante,
+        request: api.patch(
+          `/habilitaciones/${habilitacion.id_habilitacion}`,
+          { estado: 'HABILITADO' },
+        ),
       })),
-    ]);
+      ...porCrear.map(({ idEstudiante }) => ({
+        idEstudiante,
+        request: api.post('/habilitaciones', {
+          id_estudiante: idEstudiante,
+          id_examen: idExamenGuardado,
+          estado: 'HABILITADO',
+        }),
+      })),
+    ];
+    const resultados = await Promise.allSettled(operaciones.map(({ request }) => request));
 
     const exitosas = resultados.filter((resultado) => resultado.status === 'fulfilled').length;
     const reactivadas = resultados
@@ -174,6 +200,43 @@ export default function Habilitaciones() {
       .filter((resultado) => resultado.status === 'fulfilled').length;
     const creadas = exitosas - reactivadas;
     const fallidas = resultados.length - exitosas;
+    const guardadas = resultados.flatMap((resultado, indice) => {
+      if (resultado.status !== 'fulfilled') return [];
+
+      const datos = resultado.value?.data?.data || resultado.value?.data || {};
+      const idEstudiante = operaciones[indice].idEstudiante;
+      const anterior = estadosPrevios.find(
+        (estado) => Number(estado.idEstudiante) === Number(idEstudiante),
+      )?.habilitacion;
+
+      return [{
+        ...anterior,
+        ...datos,
+        id_estudiante: Number(datos.id_estudiante ?? idEstudiante),
+        id_examen: Number(datos.id_examen ?? idExamenGuardado),
+        estado: datos.estado ?? 'HABILITADO',
+      }];
+    });
+
+    if (guardadas.length > 0) {
+      // Invalida consultas anteriores y refleja de inmediato lo confirmado por el servidor.
+      solicitudHabilitaciones.current += 1;
+      setHabilitaciones((actuales) => {
+        const porEstudiante = new Map(
+          actuales.map((habilitacion) => [Number(habilitacion.id_estudiante), habilitacion]),
+        );
+        guardadas.forEach((habilitacion) => {
+          const idEstudiante = Number(habilitacion.id_estudiante);
+          porEstudiante.set(idEstudiante, { ...porEstudiante.get(idEstudiante), ...habilitacion });
+        });
+        return Array.from(porEstudiante.values());
+      });
+    }
+
+    const detalleError = resultados
+      .filter((resultado) => resultado.status === 'rejected')
+      .map((resultado) => mensajeDeError(resultado.reason))
+      .find(Boolean);
 
     if (exitosas > 0 || yaHabilitados > 0) {
       setSeleccionados([]);
@@ -184,7 +247,7 @@ export default function Habilitaciones() {
       texto: [
         exitosas ? `Se habilitaron ${exitosas} estudiante(s) (${creadas} nuevos, ${reactivadas} reactivados).` : '',
         yaHabilitados ? `${yaHabilitados} ya estaban habilitados.` : '',
-        fallidas ? `${fallidas} no se pudieron habilitar; revise sus estados o vuelva a intentarlo.` : '',
+        fallidas ? `${fallidas} no se pudieron habilitar; ${detalleError || 'revise sus estados o vuelva a intentarlo.'}` : '',
       ].filter(Boolean).join(' '),
     });
     setGuardando(false);
@@ -241,7 +304,7 @@ export default function Habilitaciones() {
         <div className="card-body row g-3 align-items-end">
           <div className="col-12 col-md-7">
             <label htmlFor="examen" className="form-label fw-semibold">Examen</label>
-            <select id="examen" className="form-select" value={idExamen} onChange={cambiarExamen}>
+            <select id="examen" className="form-select" value={idExamen} onChange={cambiarExamen} disabled={guardando}>
               <option value="">Seleccione un examen</option>
               {examenes.map((examen) => (
                 <option key={examen.id_examen} value={examen.id_examen}>
@@ -314,7 +377,8 @@ export default function Habilitaciones() {
                 ) : estudiantes.map((estudiante) => (
                   (() => {
                     const habilitacion = habilitacionesPorEstudiante.get(Number(estudiante.id_estudiante));
-                    const inhabilitado = habilitacion?.estado === 'NO_HABILITADO';
+                    const estado = estadoNormalizado(habilitacion);
+                    const inhabilitado = estado === 'NO_HABILITADO';
                     return <tr key={estudiante.id_estudiante}>
                     <td className="ps-4">
                       <input
@@ -332,7 +396,7 @@ export default function Habilitaciones() {
                     <td>
                       {inhabilitado ? (
                         <span className="badge text-bg-danger"><i className="bi bi-person-x-fill me-1" aria-hidden="true" />Inhabilitado</span>
-                      ) : habilitacion?.estado === 'HABILITADO' ? (
+                      ) : estado === 'HABILITADO' ? (
                         <span className="badge text-bg-success">Habilitado</span>
                       ) : <span className="text-muted">—</span>}
                     </td>
@@ -374,7 +438,7 @@ export default function Habilitaciones() {
         <div className="card-body p-0">
           {!idExamen ? (
             <p className="text-center text-muted py-4 mb-0">Seleccione un examen para consultar sus habilitaciones.</p>
-          ) : habilitaciones.length === 0 ? (
+          ) : !habilitaciones.some((habilitacion) => estadoNormalizado(habilitacion) === 'HABILITADO') ? (
             <p className="text-center text-muted py-4 mb-0">No hay habilitaciones vigentes para este examen.</p>
           ) : (
             <div className="table-responsive">
@@ -383,7 +447,7 @@ export default function Habilitaciones() {
                   <tr><th className="ps-4">Código</th><th>CI</th><th>Estudiante</th><th>Correo</th><th className="text-end pe-4">Acción</th></tr>
                 </thead>
                 <tbody>
-                  {habilitaciones.filter((habilitacion) => habilitacion.estado === 'HABILITADO').map((habilitacion) => {
+                  {habilitaciones.filter((habilitacion) => estadoNormalizado(habilitacion) === 'HABILITADO').map((habilitacion) => {
                     const estudiante = habilitacion.estudiante || {};
                     return (
                       <tr key={habilitacion.id_habilitacion}>
