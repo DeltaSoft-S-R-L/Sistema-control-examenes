@@ -57,6 +57,49 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
     qr_svg: '<svg viewBox="0 0 100 100"><rect width="100" height="100"/></svg>',
   };
 
+  const examenesMock = {
+    examenes: [{
+      ...perfilMock.examenes[0],
+      codigo_asignatura: 'TIS-100',
+      hora_inicio: '10:00',
+      hora_fin_estimada: '12:00',
+      categoria: 'PROXIMO',
+      ambientes: [],
+      incidencias: [],
+      permisos_excepcionales: [],
+      tiene_conflicto: false,
+      conflictos: [],
+    }],
+    clasificacion: {
+      activos: [],
+      proximos: [],
+      anteriores: [],
+    },
+    resumen: {
+      total: 1,
+      activos: 0,
+      proximos: 1,
+      anteriores: 0,
+      con_conflicto: 0,
+    },
+  };
+
+  const examenesVaciosMock = {
+    examenes: [],
+    clasificacion: {
+      activos: [],
+      proximos: [],
+      anteriores: [],
+    },
+    resumen: {
+      total: 0,
+      activos: 0,
+      proximos: 0,
+      anteriores: 0,
+      con_conflicto: 0,
+    },
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
@@ -66,6 +109,9 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
       }
       if (path === '/estudiante/qr') {
         return Promise.resolve({ data: qrMock });
+      }
+      if (path === '/estudiante/examenes') {
+        return Promise.resolve({ data: examenesMock });
       }
       return Promise.reject(new Error(`Ruta desconocida: ${path}`));
     });
@@ -83,6 +129,7 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
     render(<DashboardEstudiante />);
 
     expect(await screen.findByText('Panel del Estudiante')).toBeInTheDocument();
+    expect(await screen.findByText('Parcial TIS Sprint 4')).toBeInTheDocument();
     expect(screen.getAllByText('Valentina Quispe').length).toBe(2);
     expect(screen.getAllByText(/202612345/).length).toBe(2);
     expect(screen.getByText('valentina.quispe@est.umss.edu')).toBeInTheDocument();
@@ -90,13 +137,12 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
     expect(screen.getAllByText('Ingeniería de Sistemas').length).toBeGreaterThan(0);
     expect(screen.getByText('Facultad de Ciencias y Tecnología')).toBeInTheDocument();
 
-    expect(screen.getAllByText('Taller de Ingeniería de Software').length).toBe(2);
+    expect(screen.getAllByText(/Taller de Ingeniería de Software/).length).toBe(2);
     expect(screen.getByText('Código: TIS-100')).toBeInTheDocument();
     expect(screen.getByText('Base de Datos II')).toBeInTheDocument();
     expect(screen.getByText('Código: BD-200')).toBeInTheDocument();
 
-    expect(screen.getByText('Parcial TIS Sprint 4')).toBeInTheDocument();
-    expect(screen.getByText('120 min')).toBeInTheDocument();
+    expect(screen.getByText(/120 min/)).toBeInTheDocument();
     expect(screen.getByText('HABILITADO')).toBeInTheDocument();
   });
 
@@ -136,13 +182,16 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
       if (path === '/estudiante/qr') {
         return Promise.resolve({ data: qrMock });
       }
+      if (path === '/estudiante/examenes') {
+        return Promise.resolve({ data: examenesVaciosMock });
+      }
       return Promise.reject(new Error(`Ruta desconocida: ${path}`));
     });
 
     render(<DashboardEstudiante />);
 
     expect(await screen.findByText(/No tienes asignaturas inscritas actualmente./i)).toBeInTheDocument();
-    expect(screen.getByText(/Todavía no tienes exámenes asignados./i)).toBeInTheDocument();
+    expect(await screen.findByText(/No hay exámenes en esta categoría \(todos\)\./i)).toBeInTheDocument();
     expect(screen.getByText(/Carrera no registrada/i)).toBeInTheDocument();
   });
 
@@ -155,6 +204,9 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
             data: { message: 'No se encontró un perfil estudiantil asociado a tu cuenta.' },
           },
         });
+      }
+      if (path === '/estudiante/examenes') {
+        return Promise.resolve({ data: examenesMock });
       }
       return Promise.resolve({ data: qrMock });
     });
@@ -180,6 +232,9 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
             data: { message: 'No se pudo generar el código QR.' },
           },
         });
+      }
+      if (path === '/estudiante/examenes') {
+        return Promise.resolve({ data: examenesMock });
       }
       return Promise.reject(new Error(`Ruta desconocida: ${path}`));
     });

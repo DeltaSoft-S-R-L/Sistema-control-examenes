@@ -88,7 +88,30 @@ class DocenteAsignaturasScopeTest extends TestCase
             'estado' => 'ACTIVO',
         ]);
 
+        $rolDocente = Rol::create(['nombre' => 'DOCENTE', 'descripcion' => 'Docente']);
+        $docente = Usuario::create([
+            'nombre' => 'Docente',
+            'apellido' => 'Pag',
+            'correo' => 'docente.pag@test.bo',
+            'username' => 'docente_pag',
+            'password_hash' => PasswordHasher::hash('Clave123!'),
+            'id_rol' => $rolDocente->id_rol,
+            'estado' => 'ACTIVO',
+        ]);
+
+        $facultad = Facultad::create(['codigo' => 'FCYT', 'nombre' => 'Tecnologia']);
+        $carrera = Carrera::create([
+            'codigo' => 'INF',
+            'nombre' => 'Informatica',
+            'id_facultad' => $facultad->id_facultad,
+        ]);
         $asignatura = Asignatura::create(['codigo' => 'MAT-100', 'nombre' => 'Calculo']);
+        $asignatura->carreras()->attach($carrera->id_carrera);
+        DB::table('docente_asignatura')->insert([
+            'id_usuario' => $docente->id_usuario,
+            'id_carrera' => $carrera->id_carrera,
+            'id_asignatura' => $asignatura->id_asignatura,
+        ]);
 
         for ($i = 1; $i <= 25; $i++) {
             Examen::create([
@@ -101,15 +124,19 @@ class DocenteAsignaturasScopeTest extends TestCase
             ]);
         }
 
-        $this->actingAs($admin)
+        $this->actingAs($docente)
             ->getJson('/api/examenes?per_page=100')
             ->assertOk()
             ->assertJsonPath('per_page', 100)
             ->assertJsonCount(25, 'data');
 
-        $this->actingAs($admin)
+        $this->actingAs($docente)
             ->getJson('/api/examenes?per_page=500')
             ->assertOk()
             ->assertJsonPath('per_page', 100);
+
+        $this->actingAs($admin)
+            ->getJson('/api/examenes?per_page=100')
+            ->assertForbidden();
     }
 }
