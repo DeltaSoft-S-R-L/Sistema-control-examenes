@@ -1,0 +1,6 @@
+ci,codigo_universitario,nombre,apellido,correo,estado,carrera,asignaturas
+99110001,202699901,Ana,Prueba CSV 01,estudiante.prueba.01@example.com,ACTIVO,DEMO-CAR-02,DEMO-MAT-02
+99110002,202699902,Bruno,Prueba CSV 02,estudiante.prueba.02@example.com,ACTIVO,DEMO-CAR-02,DEMO-MAT-02
+99110003,202699903,Carla,Prueba CSV 03,estudiante.prueba.03@example.com,ACTIVO,DEMO-CAR-02,DEMO-MAT-02
+99110004,202699904,Diego,Prueba CSV 04,estudiante.prueba.04@example.com,ACTIVO,DEMO-CAR-02,DEMO-MAT-02
+99110005,202699905,Elena,Prueba CSV 05,estudiante.prueba.05@example.com,ACTIVO,DEMO-CAR-02,DEMO-MAT-02
