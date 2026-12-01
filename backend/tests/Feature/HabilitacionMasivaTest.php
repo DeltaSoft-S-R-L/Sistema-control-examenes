@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use Illuminate\Support\Facades\DB;
-use RuntimeException;
 use Tests\TestCase;
 use App\Models\Asignatura;
 use App\Models\Carrera;
@@ -11,7 +10,6 @@ use App\Models\Estudiante;
 use App\Models\Examen;
 use App\Models\Facultad;
 use App\Models\Habilitacion;
-use App\Models\Permiso;
 use App\Models\Rol;
 use App\Models\Usuario;
 use App\Utilities\PasswordHasher;
@@ -24,17 +22,14 @@ class HabilitacionMasivaTest extends TestCase
     parent::setUp();
 
     $connection = DB::connection();
-    $database = $connection->selectOne(
-        'SELECT current_database() AS nombre'
-    )->nombre;
 
-    if (
-        $connection->getDriverName() !== 'pgsql' ||
-        $database !== 'control_examenes_pruebas'
-    ) {
-        throw new RuntimeException(
-            'Pruebas detenidas: la conexion no es la base autorizada.'
-        );
+    if ($connection->getDriverName() !== 'pgsql') {
+        $this->markTestSkipped('Esta prueba requiere PostgreSQL.');
+    }
+
+    $database = $connection->selectOne('SELECT current_database() AS nombre')->nombre;
+    if ($database !== 'control_examenes_pruebas') {
+        $this->markTestSkipped('Esta prueba solo usa control_examenes_pruebas.');
     }
 
     DB::beginTransaction();
@@ -62,18 +57,11 @@ protected function tearDown(): void
 {
     $sufijo = strtolower(\Illuminate\Support\Str::random(10));
 
-    // Crear un usuario con permiso para gestionar habilitaciones.
-    $permiso = Permiso::firstOrCreate(
-        ['nombre' => 'GESTIONAR_HABILITACIONES'],
-        ['descripcion' => 'Gestionar habilitaciones de estudiantes']
+    // Habilitaciones se gestionan desde el rol DOCENTE.
+    $rol = Rol::firstOrCreate(
+        ['nombre' => 'DOCENTE'],
+        ['descripcion' => 'Docente']
     );
-
-    $rol = Rol::create([
-        'nombre' => 'TEST_HAB_' . $sufijo,
-        'descripcion' => 'Rol temporal para pruebas',
-    ]);
-
-    $rol->permisos()->attach($permiso->id_permiso);
 
     $usuario = Usuario::create([
         'nombre' => 'Usuario',
@@ -103,6 +91,16 @@ protected function tearDown(): void
         'codigo' => 'A' . $sufijo,
         'nombre' => 'Asignatura de Prueba',
         'descripcion' => 'Asignatura temporal',
+    ]);
+
+    DB::table('carrera_asignatura')->insert([
+        'id_carrera' => $carrera->id_carrera,
+        'id_asignatura' => $asignatura->id_asignatura,
+    ]);
+    DB::table('docente_asignatura')->insert([
+        'id_usuario' => $usuario->id_usuario,
+        'id_carrera' => $carrera->id_carrera,
+        'id_asignatura' => $asignatura->id_asignatura,
     ]);
 
     $examen = Examen::create([
@@ -278,5 +276,128 @@ $this->assertSame(
     2,
     Habilitacion::where('id_examen', $examen->id_examen)->count()
 );
+}
+
+public function test_docente_puede_habilitar_solo_estudiantes_de_su_materia_y_carrera(): void
+{
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-11-16 07:30:00', 'America/La_Paz'));
+    $sufijo = strtolower(Str::random(10));
+    $rolDocente = Rol::firstOrCreate(
+        ['nombre' => 'DOCENTE'],
+        ['descripcion' => 'Docente']
+    );
+    $docente = Usuario::create([
+        'nombre' => 'Docente',
+        'apellido' => 'Prueba',
+        'correo' => "docente_{$sufijo}@example.com",
+        'username' => "docente_{$sufijo}",
+        'password_hash' => PasswordHasher::hash('Password123'),
+        'id_rol' => $rolDocente->id_rol,
+        'estado' => 'ACTIVO',
+    ]);
+    $token = $docente->createToken('test-habilitacion-docente')->plainTextToken;
+
+    $facultad = Facultad::create([
+        'codigo' => 'F' . $sufijo,
+        'nombre' => 'Facultad de Prueba',
+    ]);
+    $carreraAsignada = Carrera::create([
+        'id_facultad' => $facultad->id_facultad,
+        'codigo' => 'CA' . $sufijo,
+        'nombre' => 'Carrera Asignada',
+    ]);
+    $carreraNoAsignada = Carrera::create([
+        'id_facultad' => $facultad->id_facultad,
+        'codigo' => 'CN' . $sufijo,
+        'nombre' => 'Carrera No Asignada',
+    ]);
+    $asignatura = Asignatura::create([
+        'codigo' => 'A' . $sufijo,
+        'nombre' => 'Asignatura de Prueba',
+        'descripcion' => 'Asignatura temporal',
+    ]);
+    DB::table('carrera_asignatura')->insert([
+        'id_carrera' => $carreraAsignada->id_carrera,
+        'id_asignatura' => $asignatura->id_asignatura,
+    ]);
+    DB::table('docente_asignatura')->insert([
+        'id_usuario' => $docente->id_usuario,
+        'id_carrera' => $carreraAsignada->id_carrera,
+        'id_asignatura' => $asignatura->id_asignatura,
+    ]);
+    $examen = Examen::create([
+        'id_asignatura' => $asignatura->id_asignatura,
+        'nombre' => 'Examen de Prueba',
+        'fecha' => '2026-11-16',
+        'hora_inicio' => '08:00',
+        'duracion_minutos' => 90,
+        'estado' => 'PROGRAMADO',
+    ]);
+    $estudianteAsignado = Estudiante::create([
+        'ci' => $sufijo . '1',
+        'nombre' => 'Estudiante',
+        'apellido' => 'Asignado',
+        'codigo_universitario' => $sufijo . '1',
+        'id_carrera' => $carreraAsignada->id_carrera,
+        'correo' => "est_asignado_{$sufijo}@example.com",
+        'estado' => 'ACTIVO',
+    ]);
+    $estudianteNoAsignado = Estudiante::create([
+        'ci' => $sufijo . '2',
+        'nombre' => 'Estudiante',
+        'apellido' => 'No Asignado',
+        'codigo_universitario' => $sufijo . '2',
+        'id_carrera' => $carreraNoAsignada->id_carrera,
+        'correo' => "est_no_asignado_{$sufijo}@example.com",
+        'estado' => 'ACTIVO',
+    ]);
+    $estudianteInhabilitado = Estudiante::create([
+        'ci' => $sufijo . '3',
+        'nombre' => 'Estudiante',
+        'apellido' => 'Inhabilitado',
+        'codigo_universitario' => $sufijo . '3',
+        'id_carrera' => $carreraAsignada->id_carrera,
+        'correo' => "est_inhabilitado_{$sufijo}@example.com",
+        'estado' => 'ACTIVO',
+    ]);
+
+    $this->postJson('/api/habilitaciones', [
+        'id_examen' => $examen->id_examen,
+        'id_estudiante' => $estudianteAsignado->id_estudiante,
+    ], ['Authorization' => "Bearer {$token}"])->assertCreated();
+
+    $this->postJson('/api/habilitaciones', [
+        'id_examen' => $examen->id_examen,
+        'id_estudiante' => $estudianteNoAsignado->id_estudiante,
+    ], ['Authorization' => "Bearer {$token}"])->assertForbidden();
+
+    $registroInhabilitado = Habilitacion::create([
+        'id_examen' => $examen->id_examen,
+        'id_estudiante' => $estudianteInhabilitado->id_estudiante,
+        'estado' => 'NO_HABILITADO',
+        'motivo_tipo' => 'OTRO',
+        'motivo_detalle' => 'Motivo de prueba',
+    ]);
+    $this->patchJson('/api/habilitaciones/' . $registroInhabilitado->id_habilitacion, [
+        'estado' => 'HABILITADO',
+    ], ['Authorization' => "Bearer {$token}"])->assertConflict();
+    $this->postJson('/api/habilitaciones/' . $registroInhabilitado->id_habilitacion . '/autorizacion-excepcional', [
+        'motivo' => 'Documentación revisada',
+    ], ['Authorization' => "Bearer {$token}"])->assertOk();
+
+    $this->assertDatabaseHas('habilitacion', [
+        'id_examen' => $examen->id_examen,
+        'id_estudiante' => $estudianteAsignado->id_estudiante,
+        'estado' => 'HABILITADO',
+    ]);
+    $this->assertDatabaseMissing('habilitacion', [
+        'id_examen' => $examen->id_examen,
+        'id_estudiante' => $estudianteNoAsignado->id_estudiante,
+    ]);
+    $this->assertDatabaseHas('habilitacion', [
+        'id_habilitacion' => $registroInhabilitado->id_habilitacion,
+        'estado' => 'HABILITADO',
+        'motivo_detalle' => null,
+    ]);
 }
 }

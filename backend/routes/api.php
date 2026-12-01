@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\NormaController;
 use App\Http\Controllers\Api\PasswordSetupController;
 use App\Http\Controllers\Api\PerfilEstudianteController;
 use App\Http\Controllers\Api\EstudianteFotoController;
+use App\Http\Controllers\Api\ReporteController;
 
 /*
 |--------------------------------------------------------------------------
@@ -49,6 +50,12 @@ Route::middleware('throttle:6,1')->group(function () {
     ]);
 });
 
+// Las fotos locales se entregan con enlaces temporales firmados; el archivo
+// permanece en almacenamiento privado y no requiere exponerlo como recurso público.
+Route::get('/estudiante/foto/{id_estudiante}/archivo', [EstudianteFotoController::class, 'archivo'])
+    ->middleware('signed')
+    ->name('estudiante.foto.archivo');
+
 // Rutas protegidas con Sanctum y verificación de cuenta activa
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
@@ -59,6 +66,14 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 Route::get('/estudiante/perfil', [
     PerfilEstudianteController::class,
     'mostrar'
+])->middleware('role:ESTUDIANTE');
+Route::get('/estudiante/examenes', [
+    PerfilEstudianteController::class,
+    'misExamenes'
+])->middleware('role:ESTUDIANTE');
+Route::get('/estudiante/examenes/{id}', [
+    PerfilEstudianteController::class,
+    'detalleExamen'
 ])->middleware('role:ESTUDIANTE');
 Route::get('/estudiante/qr', [
     PerfilEstudianteController::class,
@@ -85,7 +100,7 @@ Route::get('/docente/mis-materias', [
     */
     Route::middleware('permission:GESTIONAR_USUARIOS')->group(function () {
         Route::get('/roles', fn () => response()->json(
-            Rol::query()->orderBy('id_rol')->get(['id_rol', 'nombre'])
+            Rol::query()->where('nombre', '<>', 'ESTUDIANTE')->orderBy('id_rol')->get(['id_rol', 'nombre'])
         ));
         Route::get('/usuarios', [UsuarioController::class, 'index']);
         Route::post('/usuarios', [UsuarioController::class, 'store']);
@@ -158,20 +173,18 @@ Route::get('/docente/mis-materias', [
     | Exámenes
     |--------------------------------------------------------------------------
     */
-    Route::get('/examenes', [ExamenController::class, 'index']);
-    Route::get('/examenes/{id}/auditoria', [ExamenController::class, 'auditoria']);
-    Route::get('/examenes/{examene}', [ExamenController::class, 'show']);
-
-    Route::middleware('role:ADMINISTRADOR,DOCENTE,CONTROL_INGRESO')->group(function () {
+    Route::middleware('role:DOCENTE,CONTROL_INGRESO')->group(function () {
+        Route::get('/examenes', [ExamenController::class, 'index']);
+        Route::get('/examenes/{examene}', [ExamenController::class, 'show']);
         Route::get('/examenes/{id}/normas', [NormaController::class, 'index']);
     });
 
-    Route::middleware('role:ADMINISTRADOR,DOCENTE')->group(function () {
+    Route::get('/examenes/{id}/auditoria', [ExamenController::class, 'auditoria'])
+        ->middleware('role:DOCENTE');
+
+    Route::middleware('role:DOCENTE')->group(function () {
         Route::post('/examenes/{id}/normas', [NormaController::class, 'store']);
         Route::delete('/examenes/{id}/normas/{id_norma}', [NormaController::class, 'destroy']);
-    });
-
-    Route::middleware('permission:GESTIONAR_EXAMENES')->group(function () {
         Route::post('/examenes', [ExamenController::class, 'store']);
         Route::put('/examenes/{examene}', [ExamenController::class, 'update']);
         Route::patch('/examenes/{examene}', [ExamenController::class, 'update']);
@@ -198,33 +211,34 @@ Route::get('/docente/mis-materias', [
     | Habilitaciones
     |--------------------------------------------------------------------------
     */
-    Route::get('/habilitaciones', [HabilitacionController::class, 'index']);
-    Route::get('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'show']);
-    // La autorización específica del PATCH permite al docente revocar solo
-    // dentro de sus materias asignadas; las demás operaciones siguen protegidas.
-    Route::patch('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'update']);
+    Route::middleware('role:DOCENTE')->group(function () {
+        Route::get('/habilitaciones', [HabilitacionController::class, 'index']);
+        Route::get('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'show']);
+        // El controlador limita al docente a sus materias y carreras asignadas.
+        Route::patch('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'update']);
+        Route::post('/habilitaciones/{id}/autorizacion-excepcional', [HabilitacionController::class, 'autorizarExcepcion']);
+        Route::post('/habilitaciones', [HabilitacionController::class, 'store'])
+            ->middleware('habilitaciones');
+        Route::post('/habilitaciones/masiva', [HabilitacionController::class, 'storeMasiva'])
+            ->middleware('habilitaciones');
+    });
 
     // Consulta del motivo de inhabilitación por estudiante y examen 
     Route::get('/examenes/{examen}/estudiantes/{estudiante}/inhabilitacion', [HabilitacionController::class, 'consultarMotivo'])
-        ->middleware('role:ADMINISTRADOR,DOCENTE,CONTROL_INGRESO');
-        
+        ->middleware('role:DOCENTE,CONTROL_INGRESO');
 
-    Route::middleware('permission:GESTIONAR_HABILITACIONES')->group(function () {
-        Route::post('/habilitaciones', [HabilitacionController::class, 'store']);
-        Route::post('/habilitaciones/masiva', [HabilitacionController::class, 'storeMasiva']);
+    Route::middleware(['role:DOCENTE', 'permission:GESTIONAR_HABILITACIONES'])->group(function () {
         Route::put('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'update']);
         Route::delete('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'destroy']);
     });
-    /*
     /*
     |--------------------------------------------------------------------------
     | Control de ingreso
     |--------------------------------------------------------------------------
     */
-    Route::middleware('role:CONTROL_INGRESO,ADMINISTRADOR')->group(function () {
+    Route::middleware('role:CONTROL_INGRESO,DOCENTE')->group(function () {
         Route::get('/ingresos', [IngresoController::class, 'index']);
         Route::get('/ingresos/{ingreso}', [IngresoController::class, 'show']);
-        
         Route::post('/ingresos/confirmar', [IngresoController::class, 'store']);
         Route::post('/ingresos', [IngresoController::class, 'store']);
         Route::put('/ingresos/{ingreso}', [IngresoController::class, 'update']);
@@ -236,16 +250,30 @@ Route::get('/docente/mis-materias', [
     | Incidencias
     |--------------------------------------------------------------------------
     */
-    Route::get('/incidencias', [IncidenciaController::class, 'index']);
-    Route::get('/incidencias/{incidencia}', [IncidenciaController::class, 'show']);
+    Route::middleware('role:DOCENTE,CONTROL_INGRESO')->group(function () {
+        Route::get('/incidencias', [IncidenciaController::class, 'index']);
+        Route::get('/incidencias/{incidencia}', [IncidenciaController::class, 'show']);
+    });
 
-    Route::middleware(['auth:sanctum', 'role:ADMINISTRADOR,DOCENTE,CONTROL_INGRESO'])->group(function () {
+    Route::middleware('role:DOCENTE,CONTROL_INGRESO')->group(function () {
+        Route::get('/reportes/examenes', [ReporteController::class, 'examenes']);
+        Route::get('/reportes/examenes/{id}/asistencia', [ReporteController::class, 'asistencia']);
+        Route::get('/reportes/examenes/{id}/intentos', [ReporteController::class, 'intentos']);
+    });
+
+    Route::middleware(['auth:sanctum', 'role:DOCENTE,CONTROL_INGRESO'])->group(function () {
         Route::post('/examenes/{examen}/expulsiones', [IncidenciaController::class, 'registrarExpulsion']);
         Route::post('/incidencias/expulsion', [IncidenciaController::class, 'registrarExpulsion']);
     });
 
-    Route::middleware('permission:REGISTRAR_INCIDENCIAS')->group(function () {
+    Route::middleware(['role:DOCENTE,CONTROL_INGRESO', 'incidencias'])->group(function () {
+        Route::post('/incidencias/cambio-ambiente', [IncidenciaController::class, 'registrarCambioAmbiente']);
         Route::post('/incidencias', [IncidenciaController::class, 'store']);
+    });
+    Route::post('/incidencias/{id}/resolucion', [IncidenciaController::class, 'resolver'])
+        ->middleware('role:DOCENTE');
+
+    Route::middleware(['role:DOCENTE,CONTROL_INGRESO', 'permission:REGISTRAR_INCIDENCIAS'])->group(function () {
         Route::put('/incidencias/{incidencia}', [IncidenciaController::class, 'update']);
         Route::patch('/incidencias/{incidencia}', [IncidenciaController::class, 'update']);
         Route::delete('/incidencias/{incidencia}', [IncidenciaController::class, 'destroy']);
@@ -256,9 +284,9 @@ Route::get('/docente/mis-materias', [
     |--------------------------------------------------------------------------
     */
     Route::post('/verificaciones/qr', [VerificacionController::class, 'verificarPorQr'])
-        ->middleware(['role:CONTROL_INGRESO,ADMINISTRADOR', 'throttle:60,1']);
+        ->middleware(['role:CONTROL_INGRESO,DOCENTE', 'throttle:60,1']);
     Route::post('/verificaciones/documento', [VerificacionController::class, 'verificarPorDocumento'])
-        ->middleware(['role:CONTROL_INGRESO,ADMINISTRADOR', 'throttle:60,1']);
+        ->middleware(['role:CONTROL_INGRESO,DOCENTE', 'throttle:60,1']);
     Route::post('/verificaciones/ambiente', [VerificacionController::class, 'verificarAmbiente'])
-        ->middleware(['role:CONTROL_INGRESO,ADMINISTRADOR', 'throttle:60,1']);
+        ->middleware(['role:CONTROL_INGRESO', 'throttle:60,1']);
 });

@@ -48,6 +48,8 @@ export default function IngresosSesion({ ingresos = [], examenSeleccionado, onEx
                     <th>CI / SIS</th>
                     <th>Aula</th>
                     <th>Hora del Evento</th>
+                    <th>Operador</th>
+                    <th>Tipo / autorización</th>
                     <th>Estado</th>
                     <th>Acción</th>
                   </tr>
@@ -59,6 +61,9 @@ export default function IngresosSesion({ ingresos = [], examenSeleccionado, onEx
                     const ambiente = ingreso.asignacion_ambiente?.ambiente || ingreso.asignacionAmbiente?.ambiente;
                     const nombre = `${estudiante.nombre || estudiante.nombres || ''} ${estudiante.apellido || estudiante.apellidos || ''}`.trim();
                     const ciSis = estudiante.ci ? `${estudiante.ci} / ${estudiante.codigo_universitario || estudiante.codigo_sis || ''}` : '—';
+                    const esIngresoExcepcional = ingreso.tipo_ingreso === 'EXCEPCIONAL';
+                    const autorizacion = ingreso.autorizacion_excepcional;
+                    const operador = ingreso.usuario;
                     
                     return (
                       <tr key={ingreso.id_ingreso}>
@@ -66,6 +71,25 @@ export default function IngresosSesion({ ingresos = [], examenSeleccionado, onEx
                         <td>{ciSis}</td>
                         <td>{ambiente?.nombre || ambiente?.codigo || '—'}</td>
                         <td>{ingreso.fecha_hora ? new Date(ingreso.fecha_hora).toLocaleString('es-BO') : '—'}</td>
+                        <td>{operador ? `${operador.nombre || ''} ${operador.apellido || ''}`.trim() : '—'}</td>
+                        <td>
+                          {ingreso.estado === 'RECHAZADO' ? (
+                            <span className="badge text-bg-secondary">INTENTO</span>
+                          ) : esIngresoExcepcional ? (
+                            <>
+                              <span className="badge text-bg-warning">EXCEPCIONAL</span>
+                              {autorizacion && (
+                                <div className="small mt-1" title={autorizacion.motivo || ''}>
+                                  {autorizacion.autorizado_por?.nombre || 'Docente'}
+                                  {autorizacion.fecha_hora ? ` · ${new Date(autorizacion.fecha_hora).toLocaleString('es-BO')}` : ''}
+                                  {autorizacion.motivo ? <div>{autorizacion.motivo}</div> : null}
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <span className="badge text-bg-primary">NORMAL</span>
+                          )}
+                        </td>
                         <td>
                           {/* BUG-SPR4-02: Renderizado visual diferenciado según el estado */}
                           {ingreso.estado === 'RECHAZADO' ? (

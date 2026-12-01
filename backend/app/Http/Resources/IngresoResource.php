@@ -22,7 +22,30 @@ class IngresoResource extends JsonResource
             'id_asignacion_ambiente' => (int) $this->id_asignacion_ambiente,
             'id_usuario' => (int) $this->id_usuario,
             'controlador_id' => (int) $this->id_usuario,
+            'tipo_ingreso' => $this->tipo_ingreso ?: 'NORMAL',
             'fecha_hora' => $this->fecha_hora?->toIso8601String() ?? (string) $this->fecha_hora,
+            'autorizacion_excepcional' => $this->whenLoaded('autorizacionExcepcional', function () {
+                $autorizacion = $this->autorizacionExcepcional;
+
+                if (!$autorizacion) {
+                    return null;
+                }
+
+                return [
+                    'id_audit_log' => (int) $autorizacion->id_audit_log,
+                    'motivo' => $autorizacion->informacion['motivo'] ?? null,
+                    'fecha_hora' => $autorizacion->fecha_hora?->toIso8601String(),
+                    'autorizado_por' => [
+                        'id_usuario' => $autorizacion->id_usuario
+                            ? (int) $autorizacion->id_usuario
+                            : null,
+                        'nombre' => trim(implode(' ', array_filter([
+                            $autorizacion->usuario?->nombre,
+                            $autorizacion->usuario?->apellido,
+                        ]))),
+                    ],
+                ];
+            }),
             'habilitacion' => $this->whenLoaded('habilitacion'),
             'asignacion_ambiente' => $this->whenLoaded('asignacionAmbiente'),
             'asignacionAmbiente' => $this->whenLoaded('asignacionAmbiente'),

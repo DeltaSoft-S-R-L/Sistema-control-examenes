@@ -88,7 +88,7 @@ export default function ControlIngreso() {
 
   const cargarExamenes = async () => {
     try {
-      const res = await api.get("/examenes");
+      const res = await api.get("/examenes", { params: { per_page: 100 } });
       const lista = res.data.data || res.data || [];
 
       setExamenes(lista);
@@ -177,21 +177,23 @@ export default function ControlIngreso() {
       return;
     }
 
-    // BUG-SPR4-01: Renderizar tarjeta roja para NO_ASOCIADO aunque falte el objeto estudiante
-    if (responseData && responseData.code === "NO_ASOCIADO") {
-      const datosEstudianteFallback = {
+    // Mostrar el rechazo aunque la API no envíe una ficha del estudiante.
+    if (responseData?.code === "NO_ASOCIADO") {
+      const documentoConsultado = metodo === "ci_sis" ? identificador : "QR Ajeno";
+      const estudianteFallback = {
         nombre: "Estudiante No Asociado",
         apellido: "",
-        documento: metodo === "ci_sis" ? identificador : "QR Ajeno"
+        documento: documentoConsultado,
+        identificador: documentoConsultado,
       };
 
       setResultado({
-        metodo: metodo,
-        estudiante: responseData.estudiante || datosEstudianteFallback,
+        metodo,
+        estudiante: responseData.estudiante || estudianteFallback,
         habilitacion: {
           estado: "NO_ASOCIADO",
-          motivo: responseData.message || "El estudiante no pertenece a este examen."
-        }
+          motivo: responseData.message || "El estudiante no pertenece a este examen.",
+        },
       });
       dispararAlertaRechazo();
       return;
@@ -231,7 +233,7 @@ export default function ControlIngreso() {
         examen_id: examenSeleccionado,
       });
 
-      await guardarResultadoVerificacion(res.data);
+      const resultadoVerificado = await guardarResultadoVerificacion(res.data);
 
       const estado =
         res.data?.habilitacion?.estado ||
@@ -240,6 +242,9 @@ export default function ControlIngreso() {
 
       if (String(estado).toUpperCase() !== "HABILITADO") {
         dispararAlertaRechazo();
+      } else if (res.data?.habilitacion?.autorizacion_excepcional) {
+        setLoading(false);
+        await handleConfirmarIngreso(resultadoVerificado);
       } else {
         setLoading(false);
       }
@@ -274,7 +279,7 @@ export default function ControlIngreso() {
         examen_id: examenSeleccionado,
       });
 
-      await guardarResultadoVerificacion(res.data);
+      const resultadoVerificado = await guardarResultadoVerificacion(res.data);
       detenerCamara();
 
       const estado =
@@ -284,6 +289,9 @@ export default function ControlIngreso() {
 
       if (String(estado).toUpperCase() !== "HABILITADO") {
         dispararAlertaRechazo();
+      } else if (res.data?.habilitacion?.autorizacion_excepcional) {
+        setLoading(false);
+        await handleConfirmarIngreso(resultadoVerificado);
       } else {
         setLoading(false);
       }
@@ -334,15 +342,15 @@ export default function ControlIngreso() {
     }
   };
 
-  const handleConfirmarIngreso = async () => {
+  const handleConfirmarIngreso = async (verificacion = resultado) => {
     if (confirmandoIngreso || ingresoConfirmado) return;
 
-    const idExamen = resultado?.examen?.id_examen || examenSeleccionado;
+    const idExamen = verificacion?.examen?.id_examen || examenSeleccionado;
 
-    const idHabilitacion = resultado?.habilitacion?.id_habilitacion;
+    const idHabilitacion = verificacion?.habilitacion?.id_habilitacion;
 
     const idAsignacionAmbiente =
-      asignacionSeleccionada || resultado?.habilitacion?.id_asignacion_ambiente;
+      asignacionSeleccionada || verificacion?.habilitacion?.id_asignacion_ambiente;
 
     if (!idExamen || !idHabilitacion || !idAsignacionAmbiente) {
       setErrorAlerta(
@@ -439,7 +447,7 @@ export default function ControlIngreso() {
       );
     }
 
-    setResultado({
+    const resultadoNormalizado = {
       metodo: verificacion.metodo,
       estudiante: {
         id_estudiante: idEstudiante,
@@ -464,7 +472,10 @@ export default function ControlIngreso() {
         hora_inicio: examenVerificado.hora,
       },
       habilitacion,
-    });
+    };
+
+    setResultado(resultadoNormalizado);
+    return resultadoNormalizado;
   };
   return (
     <div
@@ -776,7 +787,7 @@ export default function ControlIngreso() {
                 resultado.fecha_consulta ||
                 resultado.timestamp
               }
-              onConfirmarIngreso={handleConfirmarIngreso}
+              onConfirmarIngreso={() => handleConfirmarIngreso()}
               confirmandoIngreso={confirmandoIngreso}
               ingresoConfirmado={ingresoConfirmado}
               examenSeleccionado={examenActivo}

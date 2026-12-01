@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import api from "../services/api";
 import FotoEstudiante from "../components/estudiantes/FotoEstudiante";
+import MisExamenes from "../components/estudiantes/MisExamenes";
 
 export default function DashboardEstudiante() {
   const [perfil, setPerfil] = useState(null);
@@ -318,6 +319,11 @@ export default function DashboardEstudiante() {
             </div>
 
             <div>
+              <p style={estilos.etiqueta}>Cédula de identidad</p>
+              <div style={estilos.valor}>{perfil.ci || "No registrada"}</div>
+            </div>
+
+            <div>
               <p style={estilos.etiqueta}>Código SIS</p>
               <div style={estilos.valor}>{perfil.codigo_universitario}</div>
             </div>
@@ -334,6 +340,16 @@ export default function DashboardEstudiante() {
               <div style={estilos.valor}>
                 {perfil.carrera?.nombre || "No registrada"}
               </div>
+            </div>
+
+            <div>
+              <p style={estilos.etiqueta}>Facultad</p>
+              <div style={estilos.valor}>{perfil.carrera?.facultad || "No registrada"}</div>
+            </div>
+
+            <div>
+              <p style={estilos.etiqueta}>Estado</p>
+              <div style={estilos.valor}>{perfil.estado || "No registrado"}</div>
             </div>
           </div>
         </section>
@@ -505,6 +521,9 @@ export default function DashboardEstudiante() {
             </p>
           )}
         </section>
+
+        {/* Sección de Mis Exámenes (Issue #225) */}
+        <MisExamenes qrSvg={qr?.qr_svg} />
       </div>
     </main>
   );

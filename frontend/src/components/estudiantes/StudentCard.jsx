@@ -174,6 +174,7 @@ export default function StudentCard({
           <small className="text-muted text-uppercase fw-bold d-block">Estudiante escaneado</small>
           <strong className="fs-5 text-dark">{nombreCompleto}</strong>
           <div className="small mt-1">C.I.: {estudiante.ci || '—'} <span className="mx-1">·</span> Código SIS: {codigoSis}</div>
+          {estudiante.identificador && <div className="small mt-1">Identificador consultado: {estudiante.identificador}</div>}
         </div>
         <button type="button" className="btn btn-light border border-danger-subtle w-100 mt-3 py-2 fw-bold text-danger" onClick={onVerMotivo}>
           <i className="bi bi-info-circle me-2" aria-hidden="true"></i>Ver motivo
@@ -199,6 +200,23 @@ export default function StudentCard({
             <i className="bi bi-door-open-fill me-1"></i>ACCESO AUTORIZADO
           </span>
         </div>
+        {habilitacion.autorizacion_excepcional && (
+          <div className="alert alert-warning text-start py-2 mb-3" role="status">
+            <strong>Autorización excepcional validada</strong>
+            <div className="small mt-1">
+              Motivo: {habilitacion.autorizacion_excepcional.motivo || 'No especificado'}
+            </div>
+            <div className="small">
+              Autorizó: {habilitacion.autorizacion_excepcional.autorizado_por?.nombre || 'Docente'}
+              {habilitacion.autorizacion_excepcional.fecha_hora && (
+                <> · {new Date(habilitacion.autorizacion_excepcional.fecha_hora).toLocaleString('es-BO')}</>
+              )}
+            </div>
+            <div className="small fw-semibold mt-1">
+              El ingreso se registra automáticamente tras validar el aula.
+            </div>
+          </div>
+        )}
 
         {/* Datos del estudiante */}
         <div className="bg-white rounded-3 p-3 text-start shadow-sm mb-4 border border-success-subtle">

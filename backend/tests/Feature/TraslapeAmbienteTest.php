@@ -2,16 +2,20 @@
 
 namespace Tests\Feature;
 
-use App\Models\Permiso;
+use App\Models\Carrera;
+use App\Models\Facultad;
 use App\Models\Rol;
 use App\Models\Usuario;
+use App\Utilities\PasswordHasher;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
-use RuntimeException;
 use Tests\TestCase;
 
 class TraslapeAmbienteTest extends TestCase
 {
+    private int $idCarrera;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -22,9 +26,7 @@ class TraslapeAmbienteTest extends TestCase
         $motor = $conexion->getDriverName();
 
         if ($motor !== 'pgsql') {
-            throw new RuntimeException(
-                'Pruebas detenidas: el motor no es PostgreSQL.'
-            );
+            $this->markTestSkipped('Esta prueba requiere PostgreSQL.');
         }
 
         $nombreBase = $conexion->selectOne(
@@ -32,13 +34,41 @@ class TraslapeAmbienteTest extends TestCase
         )->nombre;
 
         if ($nombreBase !== 'control_examenes_pruebas') {
-            throw new RuntimeException(
-                'Pruebas detenidas: base de datos no autorizada.'
-            );
+            $this->markTestSkipped('Esta prueba solo usa control_examenes_pruebas.');
         }
 
         // Iniciar la transacción después de verificar la base.
         $conexion->beginTransaction();
+
+        // Cada prueba prepara las referencias que consume; no depende de seeders.
+        DB::table('asignatura')->updateOrInsert(
+            ['id_asignatura' => 1],
+            ['codigo' => 'TEST-TRASLAPE', 'nombre' => 'Asignatura de prueba']
+        );
+        DB::table('ambiente')->updateOrInsert(
+            ['id_ambiente' => 1],
+            ['codigo' => 'TEST-TRASLAPE-1', 'nombre' => 'Aula de prueba 1', 'capacidad' => 30, 'estado' => 'DISPONIBLE']
+        );
+        DB::table('ambiente')->updateOrInsert(
+            ['id_ambiente' => 2],
+            ['codigo' => 'TEST-TRASLAPE-2', 'nombre' => 'Aula de prueba 2', 'capacidad' => 30, 'estado' => 'DISPONIBLE']
+        );
+
+        $sufijo = strtolower(Str::random(8));
+        $facultad = Facultad::create([
+            'codigo' => 'FTR' . $sufijo,
+            'nombre' => 'Facultad de prueba de traslapes',
+        ]);
+        $carrera = Carrera::create([
+            'id_facultad' => $facultad->id_facultad,
+            'codigo' => 'CTR' . $sufijo,
+            'nombre' => 'Carrera de prueba de traslapes',
+        ]);
+        $this->idCarrera = $carrera->id_carrera;
+        DB::table('carrera_asignatura')->insert([
+            'id_carrera' => $this->idCarrera,
+            'id_asignatura' => 1,
+        ]);
 
         // Revertir los cambios al finalizar cada prueba.
         $this->beforeApplicationDestroyed(function () use ($conexion) {
@@ -62,7 +92,7 @@ class TraslapeAmbienteTest extends TestCase
 
     public function test_rechaza_examen_con_horario_traslapado(): void
 {
-    $this->autenticarUsuarioConPermiso();
+    $this->autenticarDocenteAsignado();
 
     $fecha = now()->addDays(7)->format('Y-m-d');
 
@@ -98,7 +128,7 @@ class TraslapeAmbienteTest extends TestCase
 
 public function test_permite_examenes_con_horarios_consecutivos(): void
 {
-    $this->autenticarUsuarioConPermiso();
+    $this->autenticarDocenteAsignado();
 
     $fecha = now()->addDays(8)->format('Y-m-d');
 
@@ -132,7 +162,7 @@ public function test_permite_examenes_con_horarios_consecutivos(): void
 
 public function test_permite_mismo_horario_en_ambientes_diferentes(): void
 {
-    $this->autenticarUsuarioConPermiso();
+    $this->autenticarDocenteAsignado();
 
     $fecha = now()->addDays(9)->format('Y-m-d');
 
@@ -165,7 +195,7 @@ public function test_permite_mismo_horario_en_ambientes_diferentes(): void
 
 public function test_rechaza_traslape_al_actualizar_examen(): void
 {
-    $this->autenticarUsuarioConPermiso();
+    $this->autenticarDocenteAsignado();
 
     $fecha = now()->addDays(10)->format('Y-m-d');
 
@@ -210,21 +240,29 @@ public function test_rechaza_traslape_al_actualizar_examen(): void
     $respuesta->assertStatus(422)
         ->assertJsonValidationErrors(['id_ambiente']);
 }
-    private function autenticarUsuarioConPermiso(): void
+    private function autenticarDocenteAsignado(): void
     {
-        $permiso = Permiso::where(
-            'nombre',
-            'GESTIONAR_EXAMENES'
-        )->firstOrFail();
+        $sufijo = strtolower(Str::random(8));
+        $rol = Rol::firstOrCreate(
+            ['nombre' => 'DOCENTE'],
+            ['descripcion' => 'Docente']
+        );
 
-        // Rol simulado, sin guardarlo en la base.
-        $rol = new Rol();
-        $rol->setRelation('permisos', collect([$permiso]));
+        $usuario = Usuario::create([
+            'nombre' => 'Docente',
+            'apellido' => 'Prueba',
+            'correo' => "traslape_{$sufijo}@example.test",
+            'username' => "traslape_{$sufijo}",
+            'password_hash' => PasswordHasher::hash('Password123'),
+            'id_rol' => $rol->id_rol,
+            'estado' => 'ACTIVO',
+        ]);
 
-        // Usuario simulado, sin guardarlo en la base.
-        $usuario = new Usuario();
-        $usuario->id_usuario = 1;
-        $usuario->setRelation('rol', $rol);
+        DB::table('docente_asignatura')->insert([
+            'id_usuario' => $usuario->id_usuario,
+            'id_carrera' => $this->idCarrera,
+            'id_asignatura' => 1,
+        ]);
 
         Sanctum::actingAs($usuario);
     }
