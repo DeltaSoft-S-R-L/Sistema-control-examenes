@@ -370,6 +370,7 @@ class ValidarRolEstudianteTest extends SQLiteSeguroTestCase
 
     public function test_control_escanea_qr_del_estudiante_e_identifica_correctamente(): void
     {
+        $this->registrarFotoValida();
         $qrService = app(QrTokenService::class);
         $token = $qrService->generar($this->estudiante);
 

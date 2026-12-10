@@ -6,6 +6,7 @@ use App\Models\Asignatura;
 use App\Models\Carrera;
 use App\Models\Estudiante;
 use App\Models\Examen;
+use App\Models\EstudianteFoto;
 use App\Models\Facultad;
 use App\Models\Habilitacion;
 use App\Models\Ingreso;
@@ -77,6 +78,13 @@ class VerificacionQrTest extends TestCase
             'id_carrera'           => $carrera->id_carrera,
             'correo'               => 'ana.torres@umss.edu.bo',
             'estado'               => 'ACTIVO',
+        ]);
+
+        EstudianteFoto::create([
+            'id_estudiante' => $this->estudiante->id_estudiante,
+            'cloudinary_public_id' => 'tests/foto-estudiante-aprobada',
+            'cloudinary_type' => 'local',
+            'estado_validacion' => 'aprobada',
         ]);
 
         // Examen
@@ -160,6 +168,22 @@ class VerificacionQrTest extends TestCase
             ->assertJsonPath('code', 'NO_HABILITADO')
             ->assertJsonPath('estado_habilitacion', 'NO_HABILITADO')
             ->assertJsonPath('motivo', 'La autorización fue revocada.');
+    }
+
+    public function test_verificacion_por_qr_rechaza_estudiante_sin_foto_valida(): void
+    {
+        EstudianteFoto::where('id_estudiante', $this->estudiante->id_estudiante)->delete();
+
+        $response = $this->withHeaders([
+            'Authorization' => "Bearer {$this->controlToken}",
+            'Accept' => 'application/json',
+        ])->postJson('/api/verificaciones/qr', [
+            'token' => $this->validToken,
+            'examen_id' => $this->examen->id_examen,
+        ]);
+
+        $response->assertStatus(409)
+            ->assertJsonPath('code', 'FOTO_OBLIGATORIA');
     }
 
     /**

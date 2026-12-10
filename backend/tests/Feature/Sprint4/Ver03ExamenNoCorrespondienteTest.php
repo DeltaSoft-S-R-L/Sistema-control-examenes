@@ -161,6 +161,7 @@ class Ver03ExamenNoCorrespondienteTest extends TestCase
             'correo'               => 'ana.torres@universidad.edu',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteDeA);
 
         $this->estudianteDeB = Estudiante::create([
             'ci'                   => '2020202',
@@ -171,6 +172,7 @@ class Ver03ExamenNoCorrespondienteTest extends TestCase
             'correo'               => 'luis.mamani@universidad.edu',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteDeB);
 
         $this->estudianteSinMateria = Estudiante::create([
             'ci'                   => '3030303',
@@ -181,6 +183,7 @@ class Ver03ExamenNoCorrespondienteTest extends TestCase
             'correo'               => 'rosa.quispe@universidad.edu',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteSinMateria);
 
         // 6. Habilitaciones ──────────────────────────────────────────
         // estudianteDeA → habilitado en Examen A

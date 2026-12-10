@@ -9,6 +9,7 @@ use App\Models\AsignacionAmbiente;
 use App\Models\Asignatura;
 use App\Models\Carrera;
 use App\Models\Estudiante;
+use App\Models\EstudianteFoto;
 use App\Models\Examen;
 use App\Models\Facultad;
 use App\Models\Habilitacion;
@@ -137,6 +138,13 @@ class Ing0102IngresoResourceTest extends TestCase
             'estado' => 'ACTIVO',
         ]);
 
+        EstudianteFoto::create([
+            'id_estudiante' => $this->estudiante->id_estudiante,
+            'cloudinary_public_id' => 'tests/foto-estudiante-aprobada',
+            'cloudinary_type' => 'local',
+            'estado_validacion' => 'aprobada',
+        ]);
+
         $this->habilitacion = Habilitacion::create([
             'id_estudiante' => $this->estudiante->id_estudiante,
             'id_examen' => $this->examen->id_examen,
@@ -254,6 +262,21 @@ class Ing0102IngresoResourceTest extends TestCase
 
         $response->assertStatus(401);
         $this->assertSame(0, Ingreso::count());
+    }
+
+    public function test_post_ingresos_rechaza_estudiante_sin_foto_valida(): void
+    {
+        EstudianteFoto::where('id_estudiante', $this->estudiante->id_estudiante)->delete();
+
+        $this->withHeaders([
+            'Authorization' => "Bearer {$this->controlToken}",
+            'Accept' => 'application/json',
+        ])->postJson('/api/ingresos', [
+            'id_examen' => $this->examen->id_examen,
+            'id_habilitacion' => $this->habilitacion->id_habilitacion,
+            'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
+        ])->assertStatus(409)
+            ->assertJsonPath('code', 'FOTO_OBLIGATORIA');
     }
 
     public function test_transaccion_persiste_registro_atomicamente(): void

@@ -125,6 +125,7 @@ class Ing03DobleIngresoTest extends TestCase
             'correo'               => 'ana.torres@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteHabilitado);
 
         $this->habilitacionValida = Habilitacion::create([
             'id_estudiante' => $this->estudianteHabilitado->id_estudiante,

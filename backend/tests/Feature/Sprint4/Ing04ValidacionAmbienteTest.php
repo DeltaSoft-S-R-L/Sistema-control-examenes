@@ -19,6 +19,7 @@ use App\Models\Rol;
 use App\Models\Usuario;
 use App\Utilities\PasswordHasher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -157,6 +158,7 @@ class Ing04ValidacionAmbienteTest extends TestCase
             'correo'               => 'elena.rios@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudiante691B);
 
         $this->habilitacion691B = Habilitacion::create([
             'id_estudiante'          => $this->estudiante691B->id_estudiante,
@@ -175,6 +177,7 @@ class Ing04ValidacionAmbienteTest extends TestCase
             'correo'               => 'mauricio.vaca@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteSinAula);
 
         $this->habilitacionSinAula = Habilitacion::create([
             'id_estudiante'          => $this->estudianteSinAula->id_estudiante,
@@ -465,6 +468,8 @@ class Ing04ValidacionAmbienteTest extends TestCase
      */
     public function test_docente_puede_crear_y_actualizar_examen_con_multiples_ambientes(): void
     {
+        $this->travelTo(Carbon::parse('2026-11-30 08:00:00', 'America/La_Paz'));
+
         // 1. Crear examen con múltiples ambientes
         $responseCreate = $this->withHeaders([
             'Authorization' => "Bearer {$this->docenteToken}",

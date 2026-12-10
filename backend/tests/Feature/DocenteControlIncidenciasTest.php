@@ -75,6 +75,7 @@ class DocenteControlIncidenciasTest extends SQLiteSeguroTestCase
             'correo' => "ana_{$sufijo}@example.com",
             'estado' => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($estudianteAsignado);
         $estudianteNoAsignado = Estudiante::create([
             'ci' => "CI{$sufijo}2",
             'nombre' => 'Luis',
@@ -138,7 +139,7 @@ class DocenteControlIncidenciasTest extends SQLiteSeguroTestCase
         $habilitacion->update(['estado' => 'NO_HABILITADO']);
         $documento = ['tipo' => 'CI', 'valor' => $estudianteAsignado->ci, 'examen_id' => $examen->id_examen];
         $this->postJson('/api/verificaciones/documento', $documento, $headers)
-            ->assertOk()->assertJsonPath('habilitacion.habilitado', false);
+            ->assertForbidden()->assertJsonPath('code', 'NO_HABILITADO');
         $url = "/api/habilitaciones/{$habilitacion->id_habilitacion}/autorizacion-excepcional";
         $this->postJson($url, [], $headers)->assertUnprocessable();
         $this->postJson('/api/habilitaciones/999999/autorizacion-excepcional',

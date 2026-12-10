@@ -80,6 +80,7 @@ class VerificacionAuditoriaTest extends TestCase
             'correo'               => 'valeria.rojas@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudiante);
 
         // 4. Examen
         $this->examen = Examen::create([

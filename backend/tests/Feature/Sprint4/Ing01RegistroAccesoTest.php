@@ -117,6 +117,7 @@ class Ing01RegistroAccesoTest extends TestCase
             'correo' => 'lucas.camacho@est.umss.edu',
             'estado' => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudiante1);
 
         $this->habilitacion1 = Habilitacion::create([
             'id_estudiante' => $this->estudiante1->id_estudiante,
@@ -134,6 +135,7 @@ class Ing01RegistroAccesoTest extends TestCase
             'correo' => 'camila.navarro@est.umss.edu',
             'estado' => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudiante2);
 
         $this->habilitacion2 = Habilitacion::create([
             'id_estudiante' => $this->estudiante2->id_estudiante,

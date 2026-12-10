@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Models\Asignatura;
 use App\Models\Carrera;
 use App\Models\Estudiante;
-use App\Models\EstudianteFoto;
 use App\Models\Examen;
 use App\Models\Facultad;
 use App\Models\Habilitacion;
@@ -141,6 +140,7 @@ class VerificacionRbacMatrixTest extends TestCase
             'correo'               => 'santiago.paz@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudiante);
 
         // 5. Examen
         $this->examen = Examen::create([
@@ -211,13 +211,6 @@ class VerificacionRbacMatrixTest extends TestCase
 
     public function test_estudiante_qr_rol_admin_retorna_200(): void
     {
-        EstudianteFoto::create([
-            'id_estudiante' => $this->estudiante->id_estudiante,
-            'cloudinary_public_id' => 'tests/foto-estudiante-aprobada',
-            'cloudinary_type' => 'local',
-            'estado_validacion' => 'aprobada',
-        ]);
-
         $response = $this->withHeaders([
             'Authorization' => "Bearer {$this->adminToken}",
             'Accept'        => 'application/json',

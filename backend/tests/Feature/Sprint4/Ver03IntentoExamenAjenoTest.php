@@ -111,6 +111,7 @@ class Ver03IntentoExamenAjenoTest extends TestCase
             'correo'               => 'mateo.suarez@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteEnExamenA);
 
         $this->estudianteEnExamenB = Estudiante::create([
             'ci'                   => '20000002',
@@ -121,6 +122,7 @@ class Ver03IntentoExamenAjenoTest extends TestCase
             'correo'               => 'camila.fernandez@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteEnExamenB);
 
         // 5. Habilitaciones asignadas
         Habilitacion::create([

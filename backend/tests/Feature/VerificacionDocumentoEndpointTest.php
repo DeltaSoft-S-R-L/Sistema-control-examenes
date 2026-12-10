@@ -6,6 +6,7 @@ use App\Models\Asignatura;
 use App\Models\Carrera;
 use App\Models\Estudiante;
 use App\Models\Examen;
+use App\Models\EstudianteFoto;
 use App\Models\Facultad;
 use App\Models\Habilitacion;
 use App\Models\Ingreso;
@@ -76,6 +77,13 @@ class VerificacionDocumentoEndpointTest extends TestCase
             'id_carrera'           => $carrera->id_carrera,
             'correo'               => 'mateo.vargas@umss.edu.bo',
             'estado'               => 'ACTIVO',
+        ]);
+
+        EstudianteFoto::create([
+            'id_estudiante' => $this->estudiante->id_estudiante,
+            'cloudinary_public_id' => 'tests/foto-estudiante-aprobada',
+            'cloudinary_type' => 'local',
+            'estado_validacion' => 'aprobada',
         ]);
 
         // Examen
@@ -186,6 +194,13 @@ class VerificacionDocumentoEndpointTest extends TestCase
             'id_carrera'           => $this->estudiante->id_carrera,
             'correo'               => 'lucia.morales@umss.edu.bo',
             'estado'               => 'ACTIVO',
+        ]);
+
+        EstudianteFoto::create([
+            'id_estudiante' => $estudianteComplemento->id_estudiante,
+            'cloudinary_public_id' => 'tests/foto-estudiante-complemento',
+            'cloudinary_type' => 'local',
+            'estado_validacion' => 'aprobada',
         ]);
 
         Habilitacion::create([
@@ -374,6 +389,23 @@ class VerificacionDocumentoEndpointTest extends TestCase
 
         // 4. La habilitación debe mantener la misma forma en ambos métodos.
         $this->assertEquals(array_keys($jsonQr['habilitacion']), array_keys($jsonDoc['habilitacion']));
+    }
+
+    public function test_verificacion_por_documento_rechaza_estudiante_sin_foto_valida(): void
+    {
+        EstudianteFoto::where('id_estudiante', $this->estudiante->id_estudiante)->delete();
+
+        $response = $this->withHeaders([
+            'Authorization' => "Bearer {$this->controlToken}",
+            'Accept' => 'application/json',
+        ])->postJson('/api/verificaciones/documento', [
+            'tipo' => 'CI',
+            'valor' => $this->estudiante->ci,
+            'examen_id' => $this->examen->id_examen,
+        ]);
+
+        $response->assertStatus(409)
+            ->assertJsonPath('code', 'FOTO_OBLIGATORIA');
     }
 
     /**

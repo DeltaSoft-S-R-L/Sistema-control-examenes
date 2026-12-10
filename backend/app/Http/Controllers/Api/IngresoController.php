@@ -202,6 +202,14 @@ class IngresoController extends Controller
             ], 403);
         }
 
+        if (!$habilitacion->estudiante?->tieneFotoValida()) {
+            return response()->json([
+                'message' => 'El estudiante debe tener una fotografía válida y aprobada para ingresar al examen.',
+                'code' => 'FOTO_OBLIGATORIA',
+                'error' => 'FOTO_OBLIGATORIA',
+            ], 409);
+        }
+
         // 5. Validar que la asignación de ambiente pertenezca al examen y auditar discrepancia (origin/dev + ING-04)
         $asignacionAmbiente = AsignacionAmbiente::with('ambiente')->find($validated['id_asignacion_ambiente']);
         if (!$asignacionAmbiente || (int) $asignacionAmbiente->id_examen !== (int) $validated['id_examen']) {
@@ -287,10 +295,11 @@ class IngresoController extends Controller
 
         // 7. Persistencia transaccional atómica de ingreso + auditoría forzando reloj del servidor now() (ING-02 / ING-03)
         try {
-            $ingreso = DB::transaction(function () use ($validated, $habilitacion, $idUsuario) {
+            $ingreso = DB::transaction(function () use ($validated, $habilitacion, $idUsuario, $ambienteService) {
                 // Releer con bloqueo: una autorización puede revocarse después de
                 // verificar la identidad y antes de confirmar el ingreso.
-                $habilitacionActual = Habilitacion::lockForUpdate()
+                $habilitacionActual = Habilitacion::with('estudiante.foto')
+                    ->lockForUpdate()
                     ->findOrFail($validated['id_habilitacion']);
 
                 abort_unless(
@@ -303,6 +312,50 @@ class IngresoController extends Controller
                     403,
                     'El estudiante ya no está habilitado para ingresar a este examen.'
                 );
+
+                if (!$habilitacionActual->estudiante?->tieneFotoValida()) {
+                    return response()->json([
+                        'message' => 'El estudiante debe tener una fotografía válida y aprobada para ingresar al examen.',
+                        'code' => 'FOTO_OBLIGATORIA',
+                        'error' => 'FOTO_OBLIGATORIA',
+                    ], 409);
+                }
+
+                $asignacionActual = AsignacionAmbiente::find($validated['id_asignacion_ambiente']);
+                if (!$asignacionActual || (int) $asignacionActual->id_examen !== (int) $validated['id_examen']) {
+                    return response()->json([
+                        'message' => 'El ambiente seleccionado no corresponde a este examen.',
+                        'code' => CodigoErrorVerificacion::AMBIENTE_NO_CORRESPONDE->value,
+                        'error' => CodigoErrorVerificacion::AMBIENTE_NO_CORRESPONDE->value,
+                    ], 422);
+                }
+
+                $validacionAmbienteActual = $ambienteService->validarCorrespondencia(
+                    $habilitacionActual,
+                    (int) $validated['id_asignacion_ambiente'],
+                    (int) $idUsuario
+                );
+                if (!$validacionAmbienteActual['valido']) {
+                    return response()->json([
+                        'message' => 'El estudiante está asignado a otra aula.',
+                        'code' => CodigoErrorVerificacion::AULA_INCORRECTA->value,
+                        'error' => CodigoErrorVerificacion::AULA_INCORRECTA->value,
+                        'ambiente_asignado' => $validacionAmbienteActual['ambiente_asignado'],
+                    ], 422);
+                }
+
+                $ingresoPrevioActual = Ingreso::with('asignacionAmbiente.ambiente')
+                    ->where('id_habilitacion', $habilitacionActual->id_habilitacion)
+                    ->first();
+                if ($ingresoPrevioActual) {
+                    return $this->responderConflictoReingreso(
+                        $ingresoPrevioActual,
+                        $habilitacionActual,
+                        (int) $validated['id_examen'],
+                        (int) $validated['id_asignacion_ambiente'],
+                        (int) $idUsuario
+                    );
+                }
 
                 $autorizacionExcepcional = HabilitacionService::obtenerAutorizacionExcepcionalActiva($habilitacionActual);
                 $tipoIngreso = $autorizacionExcepcional ? 'EXCEPCIONAL' : 'NORMAL';
@@ -353,6 +406,10 @@ class IngresoController extends Controller
             }
 
             throw $e;
+        }
+
+        if ($ingreso instanceof JsonResponse) {
+            return $ingreso;
         }
 
         $ingreso->loadMissing([

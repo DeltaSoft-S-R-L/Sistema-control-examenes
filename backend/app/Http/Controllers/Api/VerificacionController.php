@@ -15,6 +15,7 @@ use App\Models\AsignacionAmbiente;
 use App\Models\Estudiante;
 use App\Models\Examen;
 use App\Models\Habilitacion;
+use App\Models\Ingreso;
 use App\Models\IntentoIngreso;
 use App\Services\AmbienteValidacionService;
 use App\Services\AuditService;
@@ -174,27 +175,26 @@ class VerificacionController extends Controller
             ], 422);
         }
 
-        $estadoHabilitacion = strtoupper(trim((string) $habilitacion->estado));
-        if ($estadoHabilitacion !== 'HABILITADO') {
-            $motivo = $habilitacion->motivo
-                ?: ($estadoHabilitacion === 'EXPULSADO'
-                    ? 'El estudiante fue expulsado de este examen.'
-                    : 'El estudiante no se encuentra habilitado para este examen.');
+        $rechazoHabilitacion = $this->respuestaSiNoPuedeIngresar(
+            $habilitacion,
+            $estudiante,
+            (int) $examenId,
+            'QR',
+            $auditService
+        );
+        if ($rechazoHabilitacion) {
+            return $rechazoHabilitacion;
+        }
 
-            $this->auditar($auditService, [
-                'metodo' => 'QR',
-                'examen_id' => (int) $examenId,
-                'estudiante_id' => $estudiante->id_estudiante,
-                'resultado' => CodigoErrorVerificacion::NO_HABILITADO->value,
-            ]);
-
-            return response()->json([
-                'message' => $motivo,
-                'code' => CodigoErrorVerificacion::NO_HABILITADO->value,
-                'error' => CodigoErrorVerificacion::NO_HABILITADO->value,
-                'estado_habilitacion' => $habilitacion->estado,
-                'motivo' => $motivo,
-            ], 403);
+        $rechazoFoto = $this->respuestaSiFotoNoValida(
+            $estudiante,
+            (int) $examenId,
+            'QR',
+            AuditService::enmascararValor($token),
+            $auditService
+        );
+        if ($rechazoFoto) {
+            return $rechazoFoto;
         }
 
         $this->auditar($auditService, [
@@ -313,7 +313,7 @@ class VerificacionController extends Controller
         }
 
         try {
-            $pertenenciaService->verificarPertenencia(
+            $habilitacion = $pertenenciaService->verificarPertenencia(
                 (int) $estudiante->id_estudiante,
                 (int) $examen->id_examen
             );
@@ -332,6 +332,28 @@ class VerificacionController extends Controller
             ], 422);
         }
 
+        $rechazoHabilitacion = $this->respuestaSiNoPuedeIngresar(
+            $habilitacion,
+            $estudiante,
+            (int) $examenId,
+            $tipo,
+            $auditService
+        );
+        if ($rechazoHabilitacion) {
+            return $rechazoHabilitacion;
+        }
+
+        $rechazoFoto = $this->respuestaSiFotoNoValida(
+            $estudiante,
+            (int) $examenId,
+            $tipo,
+            AuditService::enmascararValor($valor),
+            $auditService
+        );
+        if ($rechazoFoto) {
+            return $rechazoFoto;
+        }
+
         $this->auditar($auditService, [
             'metodo'        => $tipo,
             'examen_id'     => (int) $examenId,
@@ -342,6 +364,88 @@ class VerificacionController extends Controller
         $resource = new VerificacionResource($tipo, $estudiante, $examen);
 
         return response()->json($resource->resolve(), 200);
+    }
+
+    private function respuestaSiNoPuedeIngresar(
+        Habilitacion $habilitacion,
+        Estudiante $estudiante,
+        int $idExamen,
+        string $metodo,
+        AuditService $auditService
+    ): ?JsonResponse {
+        $ingresoPrevio = Ingreso::with('asignacionAmbiente.ambiente')
+            ->where('id_habilitacion', $habilitacion->id_habilitacion)
+            ->first();
+
+        if ($ingresoPrevio) {
+            $this->auditar($auditService, [
+                'metodo' => $metodo,
+                'examen_id' => $idExamen,
+                'estudiante_id' => $estudiante->id_estudiante,
+                'resultado' => CodigoErrorVerificacion::REINGRESO_NO_PERMITIDO->value,
+            ]);
+
+            return response()->json([
+                'message' => 'El estudiante ya registró su ingreso a este examen.',
+                'code' => CodigoErrorVerificacion::REINGRESO_NO_PERMITIDO->value,
+                'error' => CodigoErrorVerificacion::REINGRESO_NO_PERMITIDO->value,
+                'ingreso_previo' => [
+                    'fecha_hora' => $ingresoPrevio->fecha_hora?->toIso8601String(),
+                    'ambiente' => $ingresoPrevio->asignacionAmbiente?->ambiente?->nombre,
+                ],
+            ], 409);
+        }
+
+        $estado = strtoupper(trim((string) $habilitacion->estado));
+        if ($estado === 'HABILITADO') {
+            return null;
+        }
+
+        $motivo = $habilitacion->motivo
+            ?: ($estado === 'EXPULSADO'
+                ? 'El estudiante fue expulsado de este examen.'
+                : 'El estudiante no se encuentra habilitado para este examen.');
+
+        $this->auditar($auditService, [
+            'metodo' => $metodo,
+            'examen_id' => $idExamen,
+            'estudiante_id' => $estudiante->id_estudiante,
+            'resultado' => CodigoErrorVerificacion::NO_HABILITADO->value,
+        ]);
+
+        return response()->json([
+            'message' => $motivo,
+            'code' => CodigoErrorVerificacion::NO_HABILITADO->value,
+            'error' => CodigoErrorVerificacion::NO_HABILITADO->value,
+            'estado_habilitacion' => $habilitacion->estado,
+            'motivo' => $motivo,
+        ], 403);
+    }
+
+    private function respuestaSiFotoNoValida(
+        Estudiante $estudiante,
+        int $idExamen,
+        string $metodo,
+        string $valorEnmascarado,
+        AuditService $auditService
+    ): ?JsonResponse {
+        if ($estudiante->tieneFotoValida()) {
+            return null;
+        }
+
+        $this->auditar($auditService, [
+            'metodo' => $metodo,
+            'examen_id' => $idExamen,
+            'estudiante_id' => $estudiante->id_estudiante,
+            'resultado' => 'FOTO_OBLIGATORIA',
+            'valor_enmascarado' => $valorEnmascarado,
+        ]);
+
+        return response()->json([
+            'message' => 'El estudiante debe tener una fotografía válida y aprobada para ingresar al examen.',
+            'code' => 'FOTO_OBLIGATORIA',
+            'error' => 'FOTO_OBLIGATORIA',
+        ], 409);
     }
 
     private function docentePuedeVerificar(Request $request, int $idEstudiante, int $idAsignatura): bool
