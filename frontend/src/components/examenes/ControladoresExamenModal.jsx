@@ -4,7 +4,9 @@ import api from '../../services/api';
 export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
   const [asignaciones, setAsignaciones] = useState([]);
   const [candidatos, setCandidatos] = useState([]);
+  const [ambientes, setAmbientes] = useState([]);
   const [idUsuarioNuevo, setIdUsuarioNuevo] = useState('');
+  const [idAmbienteNuevo, setIdAmbienteNuevo] = useState('');
   const [loading, setLoading] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
@@ -21,6 +23,7 @@ export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
         api.get(`/examenes/${examenId}/controladores/candidatos`),
       ]);
       setAsignaciones(respuestaAsignados.data?.data || []);
+      setAmbientes(respuestaAsignados.data?.ambientes || []);
       setCandidatos(respuestaCandidatos.data?.data || []);
     } catch (err) {
       setError(err.response?.data?.message || 'No se pudo cargar la lista de controladores.');
@@ -40,21 +43,24 @@ export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
     };
   }, [isOpen, examenId, cargar]);
 
-  const idsAsignados = useMemo(
-    () => new Set(asignaciones.map((item) => Number(item.id_usuario))),
+  const paresAsignados = useMemo(
+    () => new Set(asignaciones.map((item) => `${item.id_usuario}:${item.id_asignacion_ambiente || ''}`)),
     [asignaciones],
   );
-  const disponibles = candidatos.filter((usuario) => !idsAsignados.has(Number(usuario.id_usuario)));
+  const disponibles = candidatos.filter((usuario) => (
+    !idAmbienteNuevo || !paresAsignados.has(`${usuario.id_usuario}:${idAmbienteNuevo}`)
+  ));
 
   const agregar = async (event) => {
     event.preventDefault();
-    if (!idUsuarioNuevo) return;
+    if (!idUsuarioNuevo || !idAmbienteNuevo) return;
     setGuardando(true);
     setError('');
     setMensaje('');
     try {
       await api.post(`/examenes/${examen.id_examen}/controladores`, {
         id_usuario: Number(idUsuarioNuevo),
+        id_asignacion_ambiente: Number(idAmbienteNuevo),
       });
       setIdUsuarioNuevo('');
       setMensaje('Controlador asignado correctamente.');
@@ -66,14 +72,17 @@ export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
     }
   };
 
-  const cambiar = async (asignacion, idUsuario) => {
-    if (!idUsuario || Number(idUsuario) === Number(asignacion.id_usuario)) return;
+  const cambiar = async (asignacion, idUsuario, idAsignacionAmbiente) => {
+    if (!idUsuario || !idAsignacionAmbiente) return;
+    if (Number(idUsuario) === Number(asignacion.id_usuario)
+      && Number(idAsignacionAmbiente) === Number(asignacion.id_asignacion_ambiente)) return;
     setGuardando(true);
     setError('');
     setMensaje('');
     try {
       await api.patch(`/examenes/${examen.id_examen}/controladores/${asignacion.id_controlador_examen}`, {
         id_usuario: Number(idUsuario),
+        id_asignacion_ambiente: Number(idAsignacionAmbiente),
       });
       setMensaje('Asignación actualizada correctamente.');
       await cargar();
@@ -121,16 +130,37 @@ export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
             {mensaje && <div className="alert alert-success py-2" role="status">{mensaje}</div>}
 
             <form className="row g-2 align-items-end mb-4" onSubmit={agregar}>
-              <div className="col-12 col-md-9">
+              <div className="col-12 col-md-5">
+                <label className="form-label fw-semibold" htmlFor="nuevo-controlador-ambiente">Aula de destino</label>
+                <select
+                  id="nuevo-controlador-ambiente"
+                  className="form-select"
+                  value={idAmbienteNuevo}
+                  onChange={(event) => {
+                    setIdAmbienteNuevo(event.target.value);
+                    setIdUsuarioNuevo('');
+                  }}
+                  disabled={loading || guardando || ambientes.length === 0}
+                  required
+                >
+                  <option value="">{ambientes.length ? 'Seleccione un aula del examen' : 'El examen no tiene aulas asignadas'}</option>
+                  {ambientes.map((asignacion) => (
+                    <option key={asignacion.id_asignacion_ambiente} value={asignacion.id_asignacion_ambiente}>
+                      {asignacion.ambiente?.nombre || 'Aula'} · {asignacion.ambiente?.codigo || `#${asignacion.id_ambiente}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-12 col-md-5">
                 <label className="form-label fw-semibold" htmlFor="nuevo-controlador">Agregar controlador</label>
                 <select
                   id="nuevo-controlador"
                   className="form-select"
                   value={idUsuarioNuevo}
                   onChange={(event) => setIdUsuarioNuevo(event.target.value)}
-                  disabled={loading || guardando || disponibles.length === 0}
+                  disabled={loading || guardando || !idAmbienteNuevo || disponibles.length === 0}
                 >
-                  <option value="">{disponibles.length ? 'Seleccione un controlador' : 'No hay controladores disponibles'}</option>
+                  <option value="">{disponibles.length ? 'Seleccione un controlador' : 'Sin personal disponible para esta aula'}</option>
                   {disponibles.map((usuario) => (
                     <option key={usuario.id_usuario} value={usuario.id_usuario}>
                       {usuario.apellido}, {usuario.nombre} · {usuario.correo}
@@ -138,8 +168,8 @@ export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
                   ))}
                 </select>
               </div>
-              <div className="col-12 col-md-3 d-grid">
-                <button type="submit" className="btn btn-primary" disabled={!idUsuarioNuevo || guardando}>
+              <div className="col-12 col-md-2 d-grid">
+                <button type="submit" className="btn btn-primary" disabled={!idUsuarioNuevo || !idAmbienteNuevo || guardando}>
                   <i className="bi bi-person-plus me-1"></i>Agregar
                 </button>
               </div>
@@ -153,13 +183,18 @@ export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
             ) : (
               <div className="table-responsive">
                 <table className="table table-hover align-middle">
-                  <thead className="table-light"><tr><th>Controlador</th><th>Correo</th><th className="text-end">Acciones</th></tr></thead>
+                  <thead className="table-light"><tr><th>Controlador</th><th>Aula asignada</th><th>Correo</th><th className="text-end">Acciones</th></tr></thead>
                   <tbody>
                     {asignaciones.map((asignacion) => {
                       const nombre = [asignacion.usuario?.nombre, asignacion.usuario?.apellido].filter(Boolean).join(' ');
+                      const asignacionId = String(asignacion.id_asignacion_ambiente || '');
+                      const usuariosEnAula = new Set(asignaciones
+                        .filter((otra) => otra.id_controlador_examen !== asignacion.id_controlador_examen
+                          && String(otra.id_asignacion_ambiente || '') === asignacionId)
+                        .map((otra) => Number(otra.id_usuario)));
                       const opciones = candidatos.filter((usuario) => (
                         Number(usuario.id_usuario) === Number(asignacion.id_usuario)
-                        || !idsAsignados.has(Number(usuario.id_usuario))
+                        || !usuariosEnAula.has(Number(usuario.id_usuario))
                       ));
                       return (
                         <tr key={asignacion.id_controlador_examen}>
@@ -170,13 +205,30 @@ export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
                               className="form-select form-select-sm"
                               value={asignacion.id_usuario}
                               disabled={guardando}
-                              onChange={(event) => cambiar(asignacion, event.target.value)}
+                              onChange={(event) => cambiar(asignacion, event.target.value, asignacionId)}
                             >
                               {opciones.map((usuario) => (
                                 <option key={usuario.id_usuario} value={usuario.id_usuario}>{usuario.apellido}, {usuario.nombre}</option>
                               ))}
                             </select>
                             <small className="text-muted">{nombre}</small>
+                          </td>
+                          <td>
+                            <label className="visually-hidden" htmlFor={`ambiente-${asignacion.id_controlador_examen}`}>Aula del controlador {nombre}</label>
+                            <select
+                              id={`ambiente-${asignacion.id_controlador_examen}`}
+                              className="form-select form-select-sm"
+                              value={asignacionId}
+                              disabled={guardando}
+                              onChange={(event) => cambiar(asignacion, asignacion.id_usuario, event.target.value)}
+                            >
+                              <option value="">Asignar aula</option>
+                              {ambientes.map((ambiente) => (
+                                <option key={ambiente.id_asignacion_ambiente} value={ambiente.id_asignacion_ambiente}>
+                                  {ambiente.ambiente?.nombre || 'Aula'} · {ambiente.ambiente?.codigo || `#${ambiente.id_ambiente}`}
+                                </option>
+                              ))}
+                            </select>
                           </td>
                           <td className="small">{asignacion.usuario?.correo || '—'}</td>
                           <td className="text-end">
@@ -191,7 +243,7 @@ export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
                 </table>
               </div>
             )}
-            <div className="small text-muted mt-3">Los cambios afectan únicamente a este examen. El acceso de cada controlador se valida desde el servidor.</div>
+            <div className="small text-muted mt-3">Cada controlador queda limitado al aula que muestra su asignación. El acceso se valida desde el servidor.</div>
           </div>
           <div className="modal-footer">
             <button type="button" className="btn btn-outline-secondary" onClick={onClose}>Cerrar</button>

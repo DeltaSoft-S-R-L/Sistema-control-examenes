@@ -28,6 +28,8 @@ class ExamenControladorTest extends TestCase
     private Usuario $controladorAlterno;
     private Usuario $estudiante;
     private Examen $examen;
+    private AsignacionAmbiente $asignacionAmbiente;
+    private AsignacionAmbiente $asignacionAmbienteAlterna;
 
     protected function setUp(): void
     {
@@ -66,6 +68,26 @@ class ExamenControladorTest extends TestCase
             'duracion_minutos' => 90,
             'estado' => 'PROGRAMADO',
         ]);
+        $ambiente = Ambiente::create([
+            'codigo' => 'T05-A1',
+            'nombre' => 'Aula de prueba 1',
+            'capacidad' => 30,
+            'estado' => 'DISPONIBLE',
+        ]);
+        $ambienteAlterno = Ambiente::create([
+            'codigo' => 'T05-A2',
+            'nombre' => 'Aula de prueba 2',
+            'capacidad' => 25,
+            'estado' => 'DISPONIBLE',
+        ]);
+        $this->asignacionAmbiente = AsignacionAmbiente::create([
+            'id_examen' => $this->examen->id_examen,
+            'id_ambiente' => $ambiente->id_ambiente,
+        ]);
+        $this->asignacionAmbienteAlterna = AsignacionAmbiente::create([
+            'id_examen' => $this->examen->id_examen,
+            'id_ambiente' => $ambienteAlterno->id_ambiente,
+        ]);
     }
 
     public function test_docente_consulta_candidatos_y_gestiona_asignaciones_del_examen(): void
@@ -82,7 +104,10 @@ class ExamenControladorTest extends TestCase
 
         $respuesta = $this->actingAs($this->docente)->postJson(
             "/api/examenes/{$this->examen->id_examen}/controladores",
-            ['id_usuario' => $this->controlador->id_usuario]
+            [
+                'id_usuario' => $this->controlador->id_usuario,
+                'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
+            ]
         )->assertCreated()
             ->assertJsonPath('asignacion.usuario.id_usuario', $this->controlador->id_usuario);
 
@@ -91,12 +116,15 @@ class ExamenControladorTest extends TestCase
             'id_controlador_examen' => $idAsignacion,
             'id_examen' => $this->examen->id_examen,
             'id_usuario' => $this->controlador->id_usuario,
-            'id_asignacion_ambiente' => null,
+            'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
         ]);
 
         $this->actingAs($this->docente)->patchJson(
             "/api/examenes/{$this->examen->id_examen}/controladores/{$idAsignacion}",
-            ['id_usuario' => $this->controladorAlterno->id_usuario]
+            [
+                'id_usuario' => $this->controladorAlterno->id_usuario,
+                'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
+            ]
         )->assertOk();
         $this->assertDatabaseHas('controlador_examen', [
             'id_controlador_examen' => $idAsignacion,
@@ -136,15 +164,91 @@ class ExamenControladorTest extends TestCase
     {
         $url = "/api/examenes/{$this->examen->id_examen}/controladores";
         $this->actingAs($this->docente)->postJson($url, [
+            'id_usuario' => $this->controlador->id_usuario,
+        ])->assertUnprocessable()->assertJsonValidationErrors('id_asignacion_ambiente');
+
+        $this->actingAs($this->docente)->postJson($url, [
             'id_usuario' => $this->estudiante->id_usuario,
+            'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
         ])->assertUnprocessable();
 
         $this->actingAs($this->docente)->postJson($url, [
             'id_usuario' => $this->controlador->id_usuario,
+            'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
         ])->assertCreated();
         $this->actingAs($this->docente)->postJson($url, [
             'id_usuario' => $this->controlador->id_usuario,
+            'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
         ])->assertStatus(409);
+    }
+
+    public function test_asigna_controladores_a_aulas_especificas_y_admite_distribucion_multiple(): void
+    {
+        $url = "/api/examenes/{$this->examen->id_examen}/controladores";
+
+        $this->actingAs($this->docente)->postJson($url, [
+            'id_usuario' => $this->controlador->id_usuario,
+            'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
+        ])->assertCreated();
+        $this->actingAs($this->docente)->postJson($url, [
+            'id_usuario' => $this->controlador->id_usuario,
+            'id_asignacion_ambiente' => $this->asignacionAmbienteAlterna->id_asignacion_ambiente,
+        ])->assertCreated();
+        $this->actingAs($this->docente)->postJson($url, [
+            'id_usuario' => $this->controladorAlterno->id_usuario,
+            'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
+        ])->assertCreated();
+        $this->actingAs($this->docente)->postJson($url, [
+            'id_usuario' => $this->controlador->id_usuario,
+            'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
+        ])->assertStatus(409);
+
+        $this->actingAs($this->docente)
+            ->getJson($url)
+            ->assertOk()
+            ->assertJsonCount(3, 'data')
+            ->assertJsonCount(2, 'ambientes');
+    }
+
+    public function test_rechaza_un_aula_que_no_pertenece_al_examen(): void
+    {
+        $otroExamen = Examen::create([
+            'id_asignatura' => $this->examen->id_asignatura,
+            'nombre' => 'Examen de otra aula',
+            'fecha' => '2026-12-17',
+            'hora_inicio' => '09:00:00',
+            'duracion_minutos' => 90,
+            'estado' => 'PROGRAMADO',
+        ]);
+        $ambienteAjeno = Ambiente::create([
+            'codigo' => 'T05-A3',
+            'nombre' => 'Aula ajena',
+            'capacidad' => 20,
+            'estado' => 'DISPONIBLE',
+        ]);
+        $asignacionAjena = AsignacionAmbiente::create([
+            'id_examen' => $otroExamen->id_examen,
+            'id_ambiente' => $ambienteAjeno->id_ambiente,
+        ]);
+        $url = "/api/examenes/{$this->examen->id_examen}/controladores";
+
+        $this->actingAs($this->docente)->postJson($url, [
+            'id_usuario' => $this->controlador->id_usuario,
+            'id_asignacion_ambiente' => $asignacionAjena->id_asignacion_ambiente,
+        ])->assertUnprocessable();
+
+        $asignacion = $this->actingAs($this->docente)->postJson($url, [
+            'id_usuario' => $this->controlador->id_usuario,
+            'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
+        ])->assertCreated()->json('asignacion');
+
+        $this->actingAs($this->docente)->patchJson(
+            "{$url}/{$asignacion['id_controlador_examen']}",
+            [
+                'id_usuario' => $this->controlador->id_usuario,
+                'id_asignacion_ambiente' => $asignacionAjena->id_asignacion_ambiente,
+            ]
+        )->assertUnprocessable();
     }
 
     public function test_docente_consulta_registros_de_ingreso_de_sus_examenes(): void

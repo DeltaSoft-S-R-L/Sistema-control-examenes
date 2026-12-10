@@ -9,6 +9,7 @@ use App\Models\Usuario;
 use App\Services\AuditoriaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -27,7 +28,15 @@ class ExamenControladorController extends Controller
             ->orderBy('id_controlador_examen')
             ->get();
 
-        return response()->json(['data' => $asignaciones]);
+        $ambientes = $examenActual->asignacionesAmbiente()
+            ->with('ambiente:id_ambiente,nombre,codigo')
+            ->orderBy('id_asignacion_ambiente')
+            ->get(['id_asignacion_ambiente', 'id_examen', 'id_ambiente']);
+
+        return response()->json([
+            'data' => $asignaciones,
+            'ambientes' => $ambientes,
+        ]);
     }
 
     public function candidatos(Request $request, int $examen): JsonResponse
@@ -58,7 +67,7 @@ class ExamenControladorController extends Controller
         $data = $request->validate([
             'id_usuario' => ['required', 'integer', 'exists:usuario,id_usuario'],
             'id_asignacion_ambiente' => [
-                'nullable',
+                'required',
                 'integer',
                 Rule::exists('asignacion_ambiente', 'id_asignacion_ambiente')
                     ->where('id_examen', $examenActual->id_examen),
@@ -75,28 +84,39 @@ class ExamenControladorController extends Controller
             return response()->json(['message' => 'El controlador ya está asignado a este examen.'], 409);
         }
 
-        $asignacion = DB::transaction(function () use ($data, $examenActual, $request) {
-            $asignacion = ControladorExamen::create([
-                'id_examen' => $examenActual->id_examen,
-                'id_usuario' => (int) $data['id_usuario'],
-                'id_asignacion_ambiente' => $data['id_asignacion_ambiente'] ?? null,
-            ]);
+        try {
+            $asignacion = DB::transaction(function () use ($data, $examenActual, $request) {
+                $asignacion = ControladorExamen::create([
+                    'id_examen' => $examenActual->id_examen,
+                    'id_usuario' => (int) $data['id_usuario'],
+                    'id_asignacion_ambiente' => (int) $data['id_asignacion_ambiente'],
+                ]);
 
-            AuditoriaService::registrar(
-                $request->user()->id_usuario,
-                'CREACION',
-                'CONTROLADOR_EXAMEN',
-                $asignacion->id_controlador_examen,
-                'EXITO',
-                "Controlador {$asignacion->id_usuario} asignado al examen {$examenActual->id_examen}."
-            );
+                AuditoriaService::registrar(
+                    $request->user()->id_usuario,
+                    'CREACION',
+                    'CONTROLADOR_EXAMEN',
+                    $asignacion->id_controlador_examen,
+                    'EXITO',
+                    "Controlador {$asignacion->id_usuario} asignado al examen {$examenActual->id_examen}."
+                );
 
-            return $asignacion;
-        });
+                return $asignacion;
+            });
+        } catch (QueryException $exception) {
+            if ($this->esConflictoUnico($exception)) {
+                return response()->json(['message' => 'El controlador ya está asignado a esta aula del examen.'], 409);
+            }
+
+            throw $exception;
+        }
 
         return response()->json([
             'message' => 'Controlador asignado correctamente.',
-            'asignacion' => $asignacion->load('usuario:id_usuario,nombre,apellido,correo,estado'),
+            'asignacion' => $asignacion->load([
+                'usuario:id_usuario,nombre,apellido,correo,estado',
+                'asignacionAmbiente.ambiente',
+            ]),
         ], 201);
     }
 
@@ -117,8 +137,7 @@ class ExamenControladorController extends Controller
         $data = $request->validate([
             'id_usuario' => ['required', 'integer', 'exists:usuario,id_usuario'],
             'id_asignacion_ambiente' => [
-                'sometimes',
-                'nullable',
+                'required',
                 'integer',
                 Rule::exists('asignacion_ambiente', 'id_asignacion_ambiente')
                     ->where('id_examen', $examenActual->id_examen),
@@ -131,15 +150,23 @@ class ExamenControladorController extends Controller
             ], 422);
         }
 
-        $ambiente = $data['id_asignacion_ambiente'] ?? $asignacion->id_asignacion_ambiente;
+        $ambiente = (int) $data['id_asignacion_ambiente'];
         if ($this->asignacionDuplicada($examenActual, (int) $data['id_usuario'], $ambiente, $asignacion->id_controlador_examen)) {
             return response()->json(['message' => 'El controlador ya está asignado a este examen.'], 409);
         }
 
-        $asignacion->update([
-            'id_usuario' => (int) $data['id_usuario'],
-            'id_asignacion_ambiente' => $ambiente,
-        ]);
+        try {
+            $asignacion->update([
+                'id_usuario' => (int) $data['id_usuario'],
+                'id_asignacion_ambiente' => $ambiente,
+            ]);
+        } catch (QueryException $exception) {
+            if ($this->esConflictoUnico($exception)) {
+                return response()->json(['message' => 'El controlador ya está asignado a esta aula del examen.'], 409);
+            }
+
+            throw $exception;
+        }
 
         AuditoriaService::registrar(
             $request->user()->id_usuario,
@@ -152,7 +179,10 @@ class ExamenControladorController extends Controller
 
         return response()->json([
             'message' => 'Asignación de controlador actualizada correctamente.',
-            'asignacion' => $asignacion->load('usuario:id_usuario,nombre,apellido,correo,estado'),
+            'asignacion' => $asignacion->load([
+                'usuario:id_usuario,nombre,apellido,correo,estado',
+                'asignacionAmbiente.ambiente',
+            ]),
         ]);
     }
 
@@ -222,5 +252,13 @@ class ExamenControladorController extends Controller
             ->where('id_asignacion_ambiente', $idAsignacionAmbiente)
             ->when($excepto, fn ($query) => $query->where('id_controlador_examen', '<>', $excepto))
             ->exists();
+    }
+
+    private function esConflictoUnico(QueryException $exception): bool
+    {
+        $mensaje = strtolower($exception->getMessage());
+
+        return str_contains($mensaje, 'controlador_examen')
+            && (str_contains($mensaje, 'unique') || str_contains($mensaje, 'duplicate key'));
     }
 }
