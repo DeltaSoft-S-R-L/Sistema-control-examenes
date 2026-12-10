@@ -39,6 +39,11 @@ class Examen extends Model
         return $this->hasMany(AsignacionAmbiente::class, 'id_examen', 'id_examen');
     }
 
+    public function asignacionesControlador()
+    {
+        return $this->hasMany(ControladorExamen::class, 'id_examen', 'id_examen');
+    }
+
     public function habilitaciones()
     {
         return $this->hasMany(Habilitacion::class, 'id_examen', 'id_examen');

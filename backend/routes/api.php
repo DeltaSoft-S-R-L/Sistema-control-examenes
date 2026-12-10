@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CarreraController;
 use App\Http\Controllers\Api\EstudianteController;
 use App\Http\Controllers\Api\ExamenController;
+use App\Http\Controllers\Api\ExamenControladorController;
 use App\Http\Controllers\Api\FacultadController;
 use App\Http\Controllers\Api\HabilitacionController;
 use App\Http\Controllers\Api\IncidenciaController;
@@ -185,6 +186,11 @@ Route::get('/docente/mis-materias', [
     Route::middleware('role:DOCENTE')->group(function () {
         Route::post('/examenes/{id}/normas', [NormaController::class, 'store']);
         Route::delete('/examenes/{id}/normas/{id_norma}', [NormaController::class, 'destroy']);
+        Route::get('/examenes/{examen}/controladores/candidatos', [ExamenControladorController::class, 'candidatos']);
+        Route::get('/examenes/{examen}/controladores', [ExamenControladorController::class, 'index']);
+        Route::post('/examenes/{examen}/controladores', [ExamenControladorController::class, 'store']);
+        Route::patch('/examenes/{examen}/controladores/{controlador}', [ExamenControladorController::class, 'update']);
+        Route::delete('/examenes/{examen}/controladores/{controlador}', [ExamenControladorController::class, 'destroy']);
         Route::post('/examenes', [ExamenController::class, 'store']);
         Route::put('/examenes/{examene}', [ExamenController::class, 'update']);
         Route::patch('/examenes/{examene}', [ExamenController::class, 'update']);
