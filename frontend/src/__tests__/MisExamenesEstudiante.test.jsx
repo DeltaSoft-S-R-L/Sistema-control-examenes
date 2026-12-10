@@ -251,14 +251,25 @@ describe("MisExamenes - Módulo Estudiante (Issue #225)", () => {
     });
   });
 
-  it("abre modal con QR al hacer clic en presentar QR si se pasa qrSvg", async () => {
+  it("solicita el QR asociado al examen seleccionado y lo muestra en el modal", async () => {
     const mockQrSvg = "<svg data-testid='qr-svg-icon'></svg>";
-    render(<MisExamenes qrSvg={mockQrSvg} />);
+    api.get.mockImplementation((path) => {
+      if (path === "/estudiante/qr") {
+        return Promise.resolve({ data: { qr_svg: mockQrSvg } });
+      }
+      return Promise.resolve({ data: mockExamenesData });
+    });
+    render(<MisExamenes habilitarQr />);
 
     await screen.findByText("Examen Final de Redes");
 
     const btnQr = screen.getByTestId("btn-ver-qr-101");
     fireEvent.click(btnQr);
+
+    expect(await screen.findByTestId("qr-svg-icon")).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith("/estudiante/qr", {
+      params: { examen_id: 101 },
+    });
 
     expect(
       await screen.findByText(/QR de Acceso - Examen Final de Redes/i)
@@ -276,12 +287,18 @@ describe("MisExamenes - Módulo Estudiante (Issue #225)", () => {
     });
   });
 
-  it("oculta la acción de QR cuando no se entrega un QR habilitado", async () => {
-    render(<MisExamenes />);
+  it("solo muestra la acción de QR para exámenes habilitados y con foto válida", async () => {
+    const { unmount } = render(<MisExamenes habilitarQr />);
 
     await screen.findByText("Examen Final de Redes");
 
-    expect(screen.queryByTestId("btn-ver-qr-101")).not.toBeInTheDocument();
+    expect(screen.getByTestId("btn-ver-qr-101")).toBeInTheDocument();
+    expect(screen.getByTestId("btn-ver-qr-100")).toBeInTheDocument();
     expect(screen.queryByTestId("btn-ver-qr-102")).not.toBeInTheDocument();
+
+    unmount();
+    render(<MisExamenes habilitarQr={false} />);
+    await screen.findByText("Examen Final de Redes");
+    expect(screen.queryByTestId("btn-ver-qr-101")).not.toBeInTheDocument();
   });
 });

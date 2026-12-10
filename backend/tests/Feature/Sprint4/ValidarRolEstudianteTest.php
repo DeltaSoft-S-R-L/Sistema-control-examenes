@@ -273,14 +273,14 @@ class ValidarRolEstudianteTest extends SQLiteSeguroTestCase
     // 3. QR personal: generación y estructura
     // ─────────────────────────────────────────────────────────────────
 
-    public function test_estudiante_genera_qr_personal(): void
+    public function test_estudiante_genera_qr_para_examen_habilitado(): void
     {
         $this->registrarFotoValida();
 
         $response = $this->withHeaders([
             'Authorization' => "Bearer {$this->tokenEstudiante}",
             'Accept'        => 'application/json',
-        ])->get('/api/estudiante/qr');
+        ])->get('/api/estudiante/qr?examen_id=' . $this->examen->id_examen);
 
         $response->assertOk()
             ->assertJsonStructure(['token', 'qr_svg']);
@@ -295,7 +295,7 @@ class ValidarRolEstudianteTest extends SQLiteSeguroTestCase
         $response = $this->withHeaders([
             'Authorization' => "Bearer {$this->tokenEstudiante}",
             'Accept'        => 'application/json',
-        ])->get('/api/estudiante/qr');
+        ])->get('/api/estudiante/qr?examen_id=' . $this->examen->id_examen);
 
         $svg = $response->json('qr_svg');
 
@@ -304,6 +304,64 @@ class ValidarRolEstudianteTest extends SQLiteSeguroTestCase
         } else {
             $this->assertNotEmpty($response->json('token'));
         }
+    }
+
+    public function test_generar_qr_exige_contexto_de_examen(): void
+    {
+        $this->registrarFotoValida();
+
+        $this->withHeaders([
+            'Authorization' => "Bearer {$this->tokenEstudiante}",
+            'Accept' => 'application/json',
+        ])->getJson('/api/estudiante/qr')
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'VALIDACION_FALLIDA');
+    }
+
+    public function test_estudiante_inhabilitado_no_puede_generar_qr_para_el_examen(): void
+    {
+        $this->registrarFotoValida();
+        $this->habilitacion->update([
+            'estado' => 'NO_HABILITADO',
+            'motivo_detalle' => 'Debe regularizar su documentación.',
+        ]);
+
+        $this->withHeaders([
+            'Authorization' => "Bearer {$this->tokenEstudiante}",
+            'Accept' => 'application/json',
+        ])->getJson('/api/estudiante/qr?examen_id=' . $this->examen->id_examen)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'NO_HABILITADO')
+            ->assertJsonPath('motivo', 'Debe regularizar su documentación.');
+    }
+
+    public function test_habilitacion_excepcional_vigente_permite_generar_qr(): void
+    {
+        $this->registrarFotoValida();
+        $this->habilitacion->update([
+            'estado' => 'NO_HABILITADO',
+            'motivo_tipo' => 'DOCUMENTACION',
+            'motivo_detalle' => 'Debe regularizar su documentación.',
+            'inhabilitado_por' => $this->docente->id_usuario,
+            'inhabilitado_at' => now(),
+        ]);
+
+        $this->withHeaders([
+            'Authorization' => "Bearer {$this->tokenDocente}",
+            'Accept' => 'application/json',
+        ])->postJson(
+            "/api/habilitaciones/{$this->habilitacion->id_habilitacion}/autorizacion-excepcional",
+            ['motivo' => 'Documentación verificada en administración.']
+        )->assertOk()->assertJsonPath('estado', 'HABILITADO');
+
+        auth()->forgetGuards();
+
+        $this->withHeaders([
+            'Authorization' => "Bearer {$this->tokenEstudiante}",
+            'Accept' => 'application/json',
+        ])->getJson('/api/estudiante/qr?examen_id=' . $this->examen->id_examen)
+            ->assertOk()
+            ->assertJsonStructure(['token', 'qr_svg']);
     }
 
     // ─────────────────────────────────────────────────────────────────
@@ -338,7 +396,7 @@ class ValidarRolEstudianteTest extends SQLiteSeguroTestCase
         $respuestaQr = $this->withHeaders([
             'Authorization' => "Bearer {$this->tokenEstudiante}",
             'Accept'        => 'application/json',
-        ])->get('/api/estudiante/qr');
+        ])->get('/api/estudiante/qr?examen_id=' . $this->examen->id_examen);
 
         $tokenQr = $respuestaQr->json('token');
         $this->assertNotEmpty($tokenQr);
@@ -707,7 +765,7 @@ class ValidarRolEstudianteTest extends SQLiteSeguroTestCase
         $qrResponse = $this->withHeaders([
             'Authorization' => "Bearer {$this->tokenEstudiante}",
             'Accept'        => 'application/json',
-        ])->getJson('/api/estudiante/qr');
+        ])->getJson('/api/estudiante/qr?examen_id=' . $this->examen->id_examen);
 
         $qrResponse->assertOk();
         $tokenQr = $qrResponse->json('token');

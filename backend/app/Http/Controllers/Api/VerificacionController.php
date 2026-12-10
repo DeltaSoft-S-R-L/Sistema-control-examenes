@@ -155,7 +155,7 @@ class VerificacionController extends Controller
         }
 
         try {
-            $pertenenciaService->verificarPertenencia(
+            $habilitacion = $pertenenciaService->verificarPertenencia(
                 (int) $estudiante->id_estudiante,
                 (int) $examen->id_examen
             );
@@ -172,6 +172,29 @@ class VerificacionController extends Controller
                 'code'    => CodigoErrorVerificacion::NO_ASOCIADO->value,
                 'error'   => CodigoErrorVerificacion::NO_ASOCIADO->value,
             ], 422);
+        }
+
+        $estadoHabilitacion = strtoupper(trim((string) $habilitacion->estado));
+        if ($estadoHabilitacion !== 'HABILITADO') {
+            $motivo = $habilitacion->motivo
+                ?: ($estadoHabilitacion === 'EXPULSADO'
+                    ? 'El estudiante fue expulsado de este examen.'
+                    : 'El estudiante no se encuentra habilitado para este examen.');
+
+            $this->auditar($auditService, [
+                'metodo' => 'QR',
+                'examen_id' => (int) $examenId,
+                'estudiante_id' => $estudiante->id_estudiante,
+                'resultado' => CodigoErrorVerificacion::NO_HABILITADO->value,
+            ]);
+
+            return response()->json([
+                'message' => $motivo,
+                'code' => CodigoErrorVerificacion::NO_HABILITADO->value,
+                'error' => CodigoErrorVerificacion::NO_HABILITADO->value,
+                'estado_habilitacion' => $habilitacion->estado,
+                'motivo' => $motivo,
+            ], 403);
         }
 
         $this->auditar($auditService, [

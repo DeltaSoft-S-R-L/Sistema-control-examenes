@@ -139,6 +139,29 @@ class VerificacionQrTest extends TestCase
         $this->assertSame($conteoIngresosPrevio, Ingreso::count());
     }
 
+    public function test_verificacion_por_qr_rechaza_habilitacion_revocada_despues_de_emitir_el_token(): void
+    {
+        Habilitacion::where('id_estudiante', $this->estudiante->id_estudiante)
+            ->where('id_examen', $this->examen->id_examen)
+            ->update([
+                'estado' => 'NO_HABILITADO',
+                'motivo_detalle' => 'La autorización fue revocada.',
+            ]);
+
+        $response = $this->withHeaders([
+            'Authorization' => "Bearer {$this->controlToken}",
+            'Accept' => 'application/json',
+        ])->postJson('/api/verificaciones/qr', [
+            'token' => $this->validToken,
+            'examen_id' => $this->examen->id_examen,
+        ]);
+
+        $response->assertForbidden()
+            ->assertJsonPath('code', 'NO_HABILITADO')
+            ->assertJsonPath('estado_habilitacion', 'NO_HABILITADO')
+            ->assertJsonPath('motivo', 'La autorización fue revocada.');
+    }
+
     /**
      * 2. Token alterado o con firma inválida retorna 422 con código QR_INVALIDO.
      */
