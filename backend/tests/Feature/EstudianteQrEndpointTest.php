@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Carrera;
 use App\Models\Estudiante;
+use App\Models\EstudianteFoto;
 use App\Models\Facultad;
 use App\Models\Rol;
 use App\Models\Usuario;
@@ -109,6 +110,13 @@ class EstudianteQrEndpointTest extends TestCase
      */
     public function test_admin_autenticado_puede_obtener_qr_de_estudiante(): void
     {
+        EstudianteFoto::create([
+            'id_estudiante' => $this->estudiante->id_estudiante,
+            'cloudinary_public_id' => 'tests/foto-estudiante',
+            'cloudinary_type' => 'local',
+            'estado_validacion' => 'aprobada',
+        ]);
+
         $response = $this->withHeaders([
             'Authorization' => "Bearer {$this->adminToken}",
             'Accept'        => 'image/svg+xml, application/json',
@@ -124,6 +132,33 @@ class EstudianteQrEndpointTest extends TestCase
         $svgContent = $response->getContent();
         $this->assertStringContainsString('<svg', $svgContent);
         $this->assertStringContainsString('</svg>', $svgContent);
+    }
+
+    public function test_no_genera_qr_si_el_estudiante_no_tiene_foto(): void
+    {
+        $this->withHeaders([
+            'Authorization' => "Bearer {$this->adminToken}",
+            'Accept' => 'application/json',
+        ])->getJson("/api/estudiantes/{$this->estudiante->id_estudiante}/qr")
+            ->assertConflict()
+            ->assertJsonPath('code', 'FOTO_OBLIGATORIA');
+    }
+
+    public function test_no_genera_qr_si_la_foto_no_esta_aprobada(): void
+    {
+        EstudianteFoto::create([
+            'id_estudiante' => $this->estudiante->id_estudiante,
+            'cloudinary_public_id' => 'tests/foto-estudiante-rechazada',
+            'cloudinary_type' => 'local',
+            'estado_validacion' => 'rechazada',
+        ]);
+
+        $this->withHeaders([
+            'Authorization' => "Bearer {$this->adminToken}",
+            'Accept' => 'application/json',
+        ])->getJson("/api/estudiantes/{$this->estudiante->id_estudiante}/qr")
+            ->assertConflict()
+            ->assertJsonPath('code', 'FOTO_OBLIGATORIA');
     }
 
     /**

@@ -43,6 +43,7 @@ class EstudianteFotoController extends Controller
         }
 
         $foto = $estudiante->foto;
+        $fotoValida = $estudiante->tieneFotoValida();
         $urlFoto = null;
         if ($foto) {
             try {
@@ -58,6 +59,7 @@ class EstudianteFotoController extends Controller
 
         return response()->json([
             'tiene_foto' => $foto !== null,
+            'foto_valida' => $fotoValida,
             'estado_validacion' => $foto?->estado_validacion,
             'motivo_rechazo' => $foto?->motivo_rechazo,
             'puede_subir_primera_foto' => $foto === null,
@@ -140,6 +142,8 @@ $cloudinaryType = null;
             return response()->json([
                 'message' => 'Fotografía registrada correctamente.',
                 'estado_validacion' => $resultado->estado_validacion,
+                'tiene_foto' => true,
+                'foto_valida' => $estudiante->fresh('foto')->tieneFotoValida(),
             ], 201);
 
         } catch (\Throwable $e) {

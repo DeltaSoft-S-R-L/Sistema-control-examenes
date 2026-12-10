@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import api from "../services/api";
 import FotoEstudiante from "../components/estudiantes/FotoEstudiante";
 import MisExamenes from "../components/estudiantes/MisExamenes";
@@ -9,7 +9,55 @@ export default function DashboardEstudiante() {
   const [error, setError] = useState("");
   const [qr, setQr] = useState(null);
   const [errorQr, setErrorQr] = useState("");
-  const [cargandoQr, setCargandoQr] = useState(true);
+  const [fotoValida, setFotoValida] = useState(false);
+  const [cargandoQr, setCargandoQr] = useState(false);
+  const fotoValidaRef = useRef(false);
+  const solicitudQrRef = useRef(0);
+
+  const actualizarQrTrasValidarFoto = useCallback(async (estadoFoto) => {
+    const fotoAprobada = estadoFoto?.tiene_foto === true
+      && String(estadoFoto?.estado_validacion || "").trim().toLowerCase() === "aprobada";
+    const esValida = estadoFoto?.foto_valida ?? fotoAprobada;
+
+    setFotoValida(Boolean(esValida));
+    if (!esValida) {
+      fotoValidaRef.current = false;
+      solicitudQrRef.current += 1;
+      setQr(null);
+      setErrorQr("");
+      setCargandoQr(false);
+      return;
+    }
+
+    if (fotoValidaRef.current) return;
+    fotoValidaRef.current = true;
+    const solicitud = ++solicitudQrRef.current;
+    setCargandoQr(true);
+    setErrorQr("");
+
+    try {
+      const respuesta = await api.get("/estudiante/qr");
+      if (solicitud === solicitudQrRef.current) setQr(respuesta.data);
+    } catch (err) {
+      if (solicitud !== solicitudQrRef.current) return;
+
+      if (err.response?.status === 409 && err.response?.data?.code === "FOTO_OBLIGATORIA") {
+        fotoValidaRef.current = false;
+        solicitudQrRef.current += 1;
+        setFotoValida(false);
+        setQr(null);
+        setErrorQr("");
+        setCargandoQr(false);
+        return;
+      }
+
+      setErrorQr(
+        err.response?.data?.message || "No se pudo cargar tu código QR.",
+      );
+    } finally {
+      if (solicitud === solicitudQrRef.current) setCargandoQr(false);
+    }
+  }, []);
 
   useEffect(() => {
     let activo = true;
@@ -33,28 +81,7 @@ export default function DashboardEstudiante() {
       }
     }
 
-    async function cargarQr() {
-      try {
-        const respuesta = await api.get("/estudiante/qr");
-
-        if (activo) {
-          setQr(respuesta.data);
-        }
-      } catch (err) {
-        if (activo) {
-          setErrorQr(
-            err.response?.data?.message || "No se pudo cargar tu código QR.",
-          );
-        }
-      } finally {
-        if (activo) {
-          setCargandoQr(false);
-        }
-      }
-    }
-
     cargarPerfil();
-    cargarQr();
 
     return () => {
       activo = false;
@@ -355,10 +382,10 @@ export default function DashboardEstudiante() {
         </section>
 
         {/* Sección de fotografía de identificación */}
-        <FotoEstudiante />
+        <FotoEstudiante onFotoActualizada={actualizarQrTrasValidarFoto} />
 
         {/* Sección del código QR personal */}
-        <section
+        {fotoValida && <section
           style={{
             ...estilos.tarjeta,
             marginBottom: "24px",
@@ -428,7 +455,7 @@ export default function DashboardEstudiante() {
           ) : (
             <p>No se recibió un código QR válido.</p>
           )}
-        </section>
+        </section>}
 
         <section style={estilos.tarjeta}>
           <div
@@ -523,7 +550,7 @@ export default function DashboardEstudiante() {
         </section>
 
         {/* Sección de Mis Exámenes (Issue #225) */}
-        <MisExamenes qrSvg={qr?.qr_svg} />
+        <MisExamenes qrSvg={fotoValida ? qr?.qr_svg : null} />
       </div>
     </main>
   );

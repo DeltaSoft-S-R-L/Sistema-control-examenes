@@ -275,4 +275,13 @@ describe("MisExamenes - Módulo Estudiante (Issue #225)", () => {
       ).not.toBeInTheDocument();
     });
   });
+
+  it("oculta la acción de QR cuando no se entrega un QR habilitado", async () => {
+    render(<MisExamenes />);
+
+    await screen.findByText("Examen Final de Redes");
+
+    expect(screen.queryByTestId("btn-ver-qr-101")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("btn-ver-qr-102")).not.toBeInTheDocument();
+  });
 });

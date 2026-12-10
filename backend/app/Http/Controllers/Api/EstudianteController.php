@@ -850,6 +850,13 @@ public function destroy(Request $request, string $id)
             ], 404);
         }
 
+        if (!$estudiante->tieneFotoValida()) {
+            return response()->json([
+                'code' => 'FOTO_OBLIGATORIA',
+                'message' => 'El estudiante debe registrar una fotografía válida antes de generar su código QR.',
+            ], 409);
+        }
+
         $svg = $qrService->generarSvg($estudiante);
 
         return response($svg, 200, [

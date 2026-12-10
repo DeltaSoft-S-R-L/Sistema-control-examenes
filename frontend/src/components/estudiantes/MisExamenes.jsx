@@ -503,7 +503,7 @@ export default function MisExamenes({ onVerQr, qrSvg }) {
                 )}
 
                 {/* Pie de la tarjeta con acción de QR */}
-                <div
+                {qrSvg && <div
                   style={{
                     display: "flex",
                     justifyContent: "flex-end",
@@ -525,7 +525,7 @@ export default function MisExamenes({ onVerQr, qrSvg }) {
                   >
                     <span>📱</span> Presentar QR para este examen
                   </button>
-                </div>
+                </div>}
               </div>
             );
           })}

@@ -14,13 +14,48 @@ vi.mock('../services/api', () => ({
   },
 }));
 
-vi.mock('../components/estudiantes/FotoEstudiante', () => ({
-  default: () => <div data-testid="foto-estudiante-mock">FotoEstudiante</div>,
-}));
+vi.mock('../components/estudiantes/FotoEstudiante', async () => {
+  const React = await import('react');
+  return {
+    default: function FotoEstudianteMock({ onFotoActualizada }) {
+      const [estadoFoto, setEstadoFoto] = React.useState(null);
+
+      React.useEffect(() => {
+        mockGet('/estudiante/foto').then(({ data }) => {
+          setEstadoFoto(data);
+          onFotoActualizada(data);
+        });
+      }, [onFotoActualizada]);
+
+      const registrarFoto = () => {
+        const fotoAprobada = {
+          tiene_foto: true,
+          foto_valida: true,
+          estado_validacion: 'aprobada',
+        };
+        setEstadoFoto(fotoAprobada);
+        onFotoActualizada(fotoAprobada);
+      };
+
+      return (
+        <div data-testid="foto-estudiante-mock">
+          FotoEstudiante
+          {estadoFoto?.foto_valida !== true && (
+            <>
+              <p role="status">Debes registrar una fotografía válida para acceder a tu código QR.</p>
+              <button type="button" onClick={registrarFoto}>Registrar fotografía</button>
+            </>
+          )}
+        </div>
+      );
+    },
+  };
+});
 
 import DashboardEstudiante from '../pages/DashboardEstudiante';
 
 describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
+  let fotoMock;
   const perfilMock = {
     id_estudiante: 1,
     nombre: 'Valentina',
@@ -103,12 +138,20 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    fotoMock = {
+      tiene_foto: true,
+      foto_valida: true,
+      estado_validacion: 'aprobada',
+    };
     mockGet.mockImplementation((path) => {
       if (path === '/estudiante/perfil') {
         return Promise.resolve({ data: perfilMock });
       }
       if (path === '/estudiante/qr') {
         return Promise.resolve({ data: qrMock });
+      }
+      if (path === '/estudiante/foto') {
+        return Promise.resolve({ data: fotoMock });
       }
       if (path === '/estudiante/examenes') {
         return Promise.resolve({ data: examenesMock });
@@ -167,6 +210,31 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
     revokeSpy.mockRestore();
   });
 
+  it('no solicita ni muestra QR antes de registrar una fotografía válida y lo habilita al subirla', async () => {
+    fotoMock = {
+      tiene_foto: false,
+      foto_valida: false,
+      estado_validacion: null,
+    };
+
+    render(<DashboardEstudiante />);
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Debes registrar una fotografía válida para acceder a tu código QR.',
+    );
+    await waitFor(() => {
+      expect(mockGet).not.toHaveBeenCalledWith('/estudiante/qr');
+    });
+    expect(screen.queryByText('Mi código QR de identificación')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('btn-ver-qr-10')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar fotografía' }));
+
+    expect(await screen.findByText('Mi código QR de identificación')).toBeInTheDocument();
+    await waitFor(() => expect(mockGet).toHaveBeenCalledWith('/estudiante/qr'));
+    expect(screen.getByTestId('btn-ver-qr-10')).toBeInTheDocument();
+  });
+
   it('muestra estados claros cuando el estudiante no tiene datos académicos', async () => {
     mockGet.mockImplementation((path) => {
       if (path === '/estudiante/perfil') {
@@ -181,6 +249,9 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
       }
       if (path === '/estudiante/qr') {
         return Promise.resolve({ data: qrMock });
+      }
+      if (path === '/estudiante/foto') {
+        return Promise.resolve({ data: fotoMock });
       }
       if (path === '/estudiante/examenes') {
         return Promise.resolve({ data: examenesVaciosMock });
@@ -232,6 +303,9 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
             data: { message: 'No se pudo generar el código QR.' },
           },
         });
+      }
+      if (path === '/estudiante/foto') {
+        return Promise.resolve({ data: fotoMock });
       }
       if (path === '/estudiante/examenes') {
         return Promise.resolve({ data: examenesMock });

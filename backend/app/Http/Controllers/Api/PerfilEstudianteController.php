@@ -328,6 +328,13 @@ class PerfilEstudianteController extends Controller
             ], 404);
         }
 
+        if (!$estudiante->tieneFotoValida()) {
+            return response()->json([
+                'code' => 'FOTO_OBLIGATORIA',
+                'message' => 'Debes registrar una fotografía válida para acceder a tu código QR.',
+            ], 409);
+        }
+
         // Generar el token versionado compatible con el validador oficial.
         $token = $qrTokenService->generar($estudiante);
 
