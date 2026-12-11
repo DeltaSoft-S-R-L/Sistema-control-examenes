@@ -35,7 +35,11 @@ public function index(Request $request)
         ], 403);
     }
 
-    $query = Estudiante::with(['carrera', 'asignaturas']);
+    $query = Estudiante::with([
+        'carrera',
+        'asignaturas',
+        'foto:id_foto,id_estudiante,estado_validacion',
+    ]);
 
     if ($rol === 'DOCENTE') {
         $query->whereExists(function ($subquery) use ($usuario) {

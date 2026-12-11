@@ -4,6 +4,7 @@ import FormularioDecision from '../components/FormularioDecision';
 import { ROLES, tieneRol } from '../utils/auth';
 import MotivoInhabilitacionModal from '../components/habilitaciones/MotivoInhabilitacionModal';
 import RevocarHabilitacionModal from '../components/habilitaciones/RevocarHabilitacionModal';
+import ImportarEstudiantesModal from '../components/estudiantes/ImportarEstudiantesModal';
 
 const obtenerDatos = (respuesta) => respuesta.data.data || respuesta.data || [];
 const estadoNormalizado = (habilitacion) => String(habilitacion?.estado || '').trim().toUpperCase();
@@ -20,20 +21,26 @@ export default function Habilitaciones() {
   const [examenes, setExamenes] = useState([]);
   const [estudiantes, setEstudiantes] = useState([]);
   const [habilitaciones, setHabilitaciones] = useState([]);
+  const solicitudEstudiantes = useRef(0);
   const solicitudHabilitaciones = useRef(0);
   const [idExamen, setIdExamen] = useState('');
   const [seleccionados, setSeleccionados] = useState([]);
   const [buscar, setBuscar] = useState('');
   const [terminoAplicado, setTerminoAplicado] = useState('');
+  const [filtroEstado, setFiltroEstado] = useState('TODOS');
   const [pagina, setPagina] = useState(1);
   const [totalPaginas, setTotalPaginas] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [cargandoHabilitaciones, setCargandoHabilitaciones] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [revocando, setRevocando] = useState(null);
   const [mensaje, setMensaje] = useState(null);
   const [estudianteMotivo, setEstudianteMotivo] = useState(null);
   const [habilitacionPorRevocar, setHabilitacionPorRevocar] = useState(null);
   const [autorizacion, setAutorizacion] = useState(null);
+  const [materiasDocente, setMateriasDocente] = useState([]);
+  const [cargandoMaterias, setCargandoMaterias] = useState(false);
+  const [mostrarImportar, setMostrarImportar] = useState(false);
   const esDocente = tieneRol(ROLES.DOCENTE);
 
   const cerrarMotivoInhabilitacion = useCallback(() => setEstudianteMotivo(null), []);
@@ -55,6 +62,7 @@ export default function Habilitaciones() {
   const idAsignaturaExamen = examenActual?.id_asignatura ? Number(examenActual.id_asignatura) : null;
 
   const cargarEstudiantes = async (termino = '', paginaActual = 1, idAsignatura = null) => {
+    const numeroSolicitud = ++solicitudEstudiantes.current;
     try {
       setLoading(true);
       const params = { page: paginaActual, estado: 'ACTIVO' };
@@ -62,14 +70,16 @@ export default function Habilitaciones() {
       if (idAsignatura) params.id_asignatura = idAsignatura;
 
       const respuesta = await api.get('/estudiantes', { params });
+      if (numeroSolicitud !== solicitudEstudiantes.current) return;
       setEstudiantes(obtenerDatos(respuesta));
       setTotalPaginas(respuesta.data.last_page ?? 1);
     } catch (error) {
+      if (numeroSolicitud !== solicitudEstudiantes.current) return;
       console.error('Error al obtener estudiantes:', error);
       setEstudiantes([]);
       setMensaje({ tipo: 'danger', texto: 'No se pudieron cargar los estudiantes.' });
     } finally {
-      setLoading(false);
+      if (numeroSolicitud === solicitudEstudiantes.current) setLoading(false);
     }
   };
 
@@ -78,17 +88,47 @@ export default function Habilitaciones() {
   }, []);
 
   useEffect(() => {
+    let vigente = true;
+
+    const cargarMaterias = async () => {
+      try {
+        setCargandoMaterias(true);
+        const respuesta = await api.get('/docente/mis-materias');
+        if (vigente) setMateriasDocente(respuesta.data.materias || []);
+      } catch (error) {
+        console.error('Error al obtener materias del docente:', error);
+        if (vigente) setMateriasDocente([]);
+      } finally {
+        if (vigente) setCargandoMaterias(false);
+      }
+    };
+
+    cargarMaterias();
+    return () => { vigente = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!idExamen) {
+      solicitudEstudiantes.current += 1;
+      setEstudiantes([]);
+      setTotalPaginas(1);
+      setLoading(false);
+      return;
+    }
+
     cargarEstudiantes(terminoAplicado, pagina, idAsignaturaExamen);
-  }, [pagina, terminoAplicado, idAsignaturaExamen]);
+  }, [pagina, terminoAplicado, idAsignaturaExamen, idExamen]);
 
   const cargarHabilitaciones = useCallback(async () => {
     const numeroSolicitud = ++solicitudHabilitaciones.current;
     if (!idExamen) {
       setHabilitaciones([]);
+      setCargandoHabilitaciones(false);
       return;
     }
 
     try {
+      setCargandoHabilitaciones(true);
       const respuesta = await api.get('/habilitaciones', {
         // Una sola consulta por examen permite mostrar ambos estados en la tabla.
         params: { id_examen: idExamen, per_page: 1000 },
@@ -102,6 +142,8 @@ export default function Habilitaciones() {
         tipo: 'danger',
         texto: mensajeDeError(error) || 'No se pudieron cargar las habilitaciones del examen.',
       });
+    } finally {
+      if (numeroSolicitud === solicitudHabilitaciones.current) setCargandoHabilitaciones(false);
     }
   }, [idExamen]);
 
@@ -109,46 +151,69 @@ export default function Habilitaciones() {
     cargarHabilitaciones();
   }, [cargarHabilitaciones]);
 
-  const idsPagina = useMemo(
-    () => estudiantes.map((estudiante) => estudiante.id_estudiante),
-    [estudiantes],
-  );
   const habilitacionesPorEstudiante = useMemo(
     () => new Map(habilitaciones.map((habilitacion) => [Number(habilitacion.id_estudiante), habilitacion])),
     [habilitaciones],
   );
-  const paginaSeleccionada = idsPagina.length > 0 && idsPagina.every((id) => seleccionados.includes(id));
+  const estudiantesVisibles = useMemo(() => estudiantes.filter((estudiante) => {
+    if (filtroEstado === 'TODOS') return true;
+    const habilitacion = habilitacionesPorEstudiante.get(Number(estudiante.id_estudiante));
+    return (estadoNormalizado(habilitacion) || 'PENDIENTE') === filtroEstado;
+  }), [estudiantes, filtroEstado, habilitacionesPorEstudiante]);
+  const idsSeleccionables = useMemo(
+    () => estudiantesVisibles
+      .filter((estudiante) => !estadoNormalizado(habilitacionesPorEstudiante.get(Number(estudiante.id_estudiante))))
+      .map((estudiante) => Number(estudiante.id_estudiante)),
+    [estudiantesVisibles, habilitacionesPorEstudiante],
+  );
+  const paginaSeleccionada = idsSeleccionables.length > 0 && idsSeleccionables.every((id) => seleccionados.includes(id));
 
   const cambiarExamen = (event) => {
+    const idSeleccionado = event.target.value;
+    solicitudEstudiantes.current += 1;
     solicitudHabilitaciones.current += 1;
     setAutorizacion(null);
-    setIdExamen(event.target.value);
+    setIdExamen(idSeleccionado);
+    setEstudiantes([]);
     setHabilitaciones([]);
+    setLoading(Boolean(idSeleccionado));
+    setCargandoHabilitaciones(Boolean(idSeleccionado));
     setPagina(1);
     setSeleccionados([]);
+    setFiltroEstado('TODOS');
     setMensaje(null);
   };
 
   const alternarEstudiante = (id) => {
+    const idNormalizado = Number(id);
     setSeleccionados((actuales) => (
-      actuales.includes(id)
-        ? actuales.filter((seleccionado) => seleccionado !== id)
-        : [...actuales, id]
+      actuales.includes(idNormalizado)
+        ? actuales.filter((seleccionado) => seleccionado !== idNormalizado)
+        : [...actuales, idNormalizado]
     ));
   };
 
   const alternarPagina = () => {
     setSeleccionados((actuales) => (
       paginaSeleccionada
-        ? actuales.filter((id) => !idsPagina.includes(id))
-        : [...new Set([...actuales, ...idsPagina])]
+        ? actuales.filter((id) => !idsSeleccionables.includes(id))
+        : [...new Set([...actuales, ...idsSeleccionables])]
     ));
   };
 
   const buscarEstudiantes = (event) => {
     event.preventDefault();
     setPagina(1);
+    setSeleccionados([]);
     setTerminoAplicado(buscar);
+  };
+
+  const handleImportado = (resultado) => {
+    setMensaje({
+      tipo: 'success',
+      texto: `${resultado.importados} ${resultado.importados === 1 ? 'estudiante importado' : 'estudiantes importados'} correctamente.`,
+    });
+    cargarEstudiantes(terminoAplicado, pagina, idAsignaturaExamen);
   };
 
   const habilitarSeleccionados = async () => {
@@ -289,8 +354,8 @@ export default function Habilitaciones() {
   return (
     <div>
       <div className="mb-4">
-        <h2 className="fw-bold mb-1">Habilitaciones</h2>
-        <p className="text-muted mb-0">Seleccione los estudiantes que podrán rendir un examen.</p>
+        <h2 className="fw-bold mb-1">Estudiantes</h2>
+        <p className="text-muted mb-0">Consulte y gestione la habilitación de sus estudiantes por examen.</p>
       </div>
 
       {mensaje && (
@@ -302,7 +367,7 @@ export default function Habilitaciones() {
 
       <div className="card border-0 shadow-sm rounded-3 mb-4">
         <div className="card-body row g-3 align-items-end">
-          <div className="col-12 col-md-7">
+          <div className="col-12 col-md-4">
             <label htmlFor="examen" className="form-label fw-semibold">Examen</label>
             <select id="examen" className="form-select" value={idExamen} onChange={cambiarExamen} disabled={guardando}>
               <option value="">Seleccione un examen</option>
@@ -313,14 +378,24 @@ export default function Habilitaciones() {
               ))}
             </select>
           </div>
-          <div className="col-12 col-md-5">
+          <div className="col-12 col-md-4">
             <button
               type="button"
               className="btn btn-primary w-100"
-              disabled={!idExamen || seleccionados.length === 0 || guardando}
+              disabled={!idExamen || seleccionados.length === 0 || guardando || cargandoHabilitaciones}
               onClick={habilitarSeleccionados}
             >
               {guardando ? 'Habilitando...' : `Habilitar seleccionados${seleccionados.length ? ` (${seleccionados.length})` : ''}`}
+            </button>
+          </div>
+          <div className="col-12 col-md-4">
+            <button
+              type="button"
+              className="btn btn-outline-primary w-100"
+              onClick={() => setMostrarImportar(true)}
+              disabled={cargandoMaterias}
+            >
+              <i className="bi bi-upload me-2" aria-hidden="true" />Importar CSV
             </button>
           </div>
         </div>
@@ -330,19 +405,35 @@ export default function Habilitaciones() {
         <div className="card-header bg-white border-0 px-4 pt-4">
           <div className="d-flex flex-wrap justify-content-between gap-3 align-items-center">
             <div>
-              <h5 className="fw-bold mb-1">Estudiantes activos</h5>
-              <p className="text-muted small mb-0">Marque uno o varios estudiantes para habilitarlos.</p>
+              <h5 className="fw-bold mb-1">Estudiantes del examen</h5>
+              <p className="text-muted small mb-0">Consulte su habilitación, motivo, aula y fotografía; marque estudiantes pendientes para habilitarlos.</p>
             </div>
-            <form className="d-flex gap-2" onSubmit={buscarEstudiantes}>
-              <input
-                className="form-control"
-                value={buscar}
-                onChange={(event) => setBuscar(event.target.value)}
-                placeholder="Nombre, CI o código"
-                aria-label="Buscar estudiantes"
-              />
-              <button className="btn btn-outline-primary" type="submit">Buscar</button>
-            </form>
+            <div className="d-flex flex-wrap gap-2">
+              <select
+                className="form-select"
+                aria-label="Filtrar por estado de habilitación"
+                value={filtroEstado}
+                onChange={(event) => {
+                  setFiltroEstado(event.target.value);
+                  setSeleccionados([]);
+                }}
+              >
+                <option value="TODOS">Todos los estados</option>
+                <option value="PENDIENTE">Pendiente</option>
+                <option value="HABILITADO">Habilitado</option>
+                <option value="NO_HABILITADO">Inhabilitado</option>
+              </select>
+              <form className="d-flex gap-2" onSubmit={buscarEstudiantes}>
+                <input
+                  className="form-control"
+                  value={buscar}
+                  onChange={(event) => setBuscar(event.target.value)}
+                  placeholder="Nombre, CI o código"
+                  aria-label="Buscar estudiantes"
+                />
+                <button className="btn btn-outline-primary" type="submit">Buscar</button>
+              </form>
+            </div>
           </div>
         </div>
 
@@ -357,59 +448,97 @@ export default function Habilitaciones() {
                       type="checkbox"
                       checked={paginaSeleccionada}
                       onChange={alternarPagina}
-                      disabled={loading || idsPagina.length === 0}
+                      disabled={loading || cargandoHabilitaciones || idsSeleccionables.length === 0}
                       aria-label="Seleccionar todos los estudiantes de esta página"
                     />
                   </th>
                   <th>Código</th>
                   <th>CI</th>
+                  <th>Fotografía</th>
                   <th>Nombre completo</th>
                   <th>Correo</th>
+                  <th>Aula asignada</th>
                   <th>Estado</th>
-                  <th className="text-end pe-4">Motivo</th>
+                  <th>Motivo</th>
+                  <th className="text-end pe-4">Acciones</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan="7" className="text-center py-5">Cargando estudiantes...</td></tr>
-                ) : estudiantes.length === 0 ? (
-                  <tr><td colSpan="7" className="text-center py-5 text-muted">No se encontraron estudiantes activos.</td></tr>
-                ) : estudiantes.map((estudiante) => (
+                  <tr><td colSpan="10" className="text-center py-5">Cargando estudiantes...</td></tr>
+                ) : !idExamen ? (
+                  <tr><td colSpan="10" className="text-center py-5 text-muted">Seleccione un examen para consultar sus estudiantes.</td></tr>
+                ) : estudiantesVisibles.length === 0 ? (
+                  <tr><td colSpan="10" className="text-center py-5 text-muted">No se encontraron estudiantes con este estado.</td></tr>
+                ) : estudiantesVisibles.map((estudiante) => (
                   (() => {
                     const habilitacion = habilitacionesPorEstudiante.get(Number(estudiante.id_estudiante));
                     const estado = estadoNormalizado(habilitacion);
                     const inhabilitado = estado === 'NO_HABILITADO';
+                    const habilitado = estado === 'HABILITADO';
+                    const pendiente = !estado;
+                    const foto = estudiante.foto || habilitacion?.estudiante?.foto;
+                    const estadoFoto = String(foto?.estado_validacion || '').trim().toLowerCase();
+                    const aula = habilitacion?.asignacion_ambiente?.ambiente;
                     return <tr key={estudiante.id_estudiante}>
                     <td className="ps-4">
                       <input
                         className="form-check-input"
                         type="checkbox"
-                        checked={seleccionados.includes(estudiante.id_estudiante)}
+                        checked={seleccionados.includes(Number(estudiante.id_estudiante))}
                         onChange={() => alternarEstudiante(estudiante.id_estudiante)}
+                        disabled={!pendiente || guardando || cargandoHabilitaciones}
                         aria-label={`Seleccionar a ${estudiante.nombre} ${estudiante.apellido}`}
                       />
                     </td>
                     <td className="fw-semibold text-primary">{estudiante.codigo_universitario}</td>
                     <td>{estudiante.ci}</td>
+                    <td>
+                      {estadoFoto === 'aprobada' ? (
+                        <span className="badge text-bg-success">Válida</span>
+                      ) : foto ? (
+                        <span className="badge text-bg-warning">No válida</span>
+                      ) : (
+                        <span className="text-muted">Sin fotografía</span>
+                      )}
+                    </td>
                     <td>{estudiante.nombre} {estudiante.apellido}</td>
                     <td className="text-muted">{estudiante.correo || '-'}</td>
+                    <td>{aula?.nombre || aula?.nombre_ambiente || aula?.codigo || '—'}</td>
                     <td>
                       {inhabilitado ? (
                         <span className="badge text-bg-danger"><i className="bi bi-person-x-fill me-1" aria-hidden="true" />Inhabilitado</span>
-                      ) : estado === 'HABILITADO' ? (
+                      ) : habilitado ? (
                         <span className="badge text-bg-success">Habilitado</span>
-                      ) : <span className="text-muted">—</span>}
+                      ) : <span className="badge text-bg-secondary">Pendiente</span>}
+                    </td>
+                    <td>
+                      {inhabilitado && (
+                        <span className="text-muted small">{habilitacion.motivo_detalle || habilitacion.motivo || habilitacion.motivo_tipo || '—'}</span>
+                      )}
                     </td>
                     <td className="text-end pe-4">
                       {inhabilitado && (
-                        <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setEstudianteMotivo({ estudiante, habilitacion })}>
-                          Ver motivo
-                        </button>
+                        <>
+                          <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setEstudianteMotivo({ estudiante, habilitacion })}>
+                            Ver motivo
+                          </button>
+                          {esDocente && (
+                            <button type="button" className="btn btn-sm btn-outline-primary ms-2"
+                              onClick={() => setAutorizacion({ ...habilitacion, estudiante })}>
+                              Autorizar excepción
+                            </button>
+                          )}
+                        </>
                       )}
-                      {esDocente && inhabilitado && (
-                        <button type="button" className="btn btn-sm btn-outline-primary ms-2"
-                          onClick={() => setAutorizacion({ ...habilitacion, estudiante })}>
-                          Autorizar excepción
+                      {habilitado && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-danger"
+                          disabled={revocando !== null}
+                          onClick={() => setHabilitacionPorRevocar(habilitacion)}
+                        >
+                          {revocando === habilitacion.id_habilitacion ? 'Revocando...' : 'Inhabilitar'}
                         </button>
                       )}
                     </td>
@@ -429,52 +558,6 @@ export default function Habilitaciones() {
           </div>
         )}
       </div>
-
-      <div className="card border-0 shadow-sm rounded-3 mt-4">
-        <div className="card-header bg-white border-0 px-4 pt-4">
-          <h5 className="fw-bold mb-1">Habilitaciones vigentes</h5>
-          <p className="text-muted small mb-0">Revoque el acceso de un estudiante al examen seleccionado.</p>
-        </div>
-        <div className="card-body p-0">
-          {!idExamen ? (
-            <p className="text-center text-muted py-4 mb-0">Seleccione un examen para consultar sus habilitaciones.</p>
-          ) : !habilitaciones.some((habilitacion) => estadoNormalizado(habilitacion) === 'HABILITADO') ? (
-            <p className="text-center text-muted py-4 mb-0">No hay habilitaciones vigentes para este examen.</p>
-          ) : (
-            <div className="table-responsive">
-              <table className="table table-hover align-middle mb-0">
-                <thead className="table-light">
-                  <tr><th className="ps-4">Código</th><th>CI</th><th>Estudiante</th><th>Correo</th><th className="text-end pe-4">Acción</th></tr>
-                </thead>
-                <tbody>
-                  {habilitaciones.filter((habilitacion) => estadoNormalizado(habilitacion) === 'HABILITADO').map((habilitacion) => {
-                    const estudiante = habilitacion.estudiante || {};
-                    return (
-                      <tr key={habilitacion.id_habilitacion}>
-                        <td className="ps-4 fw-semibold text-primary">{estudiante.codigo_universitario || '-'}</td>
-                        <td>{estudiante.ci || '-'}</td>
-                        <td>{estudiante.nombre} {estudiante.apellido}</td>
-                        <td className="text-muted">{estudiante.correo || '-'}</td>
-                        <td className="text-end pe-4">
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-danger"
-                            disabled={revocando !== null}
-                            onClick={() => setHabilitacionPorRevocar(habilitacion)}
-                          >
-                            {revocando === habilitacion.id_habilitacion ? 'Revocando...' : 'Revocar'}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </div>
-
 
       {autorizacion && (
         <FormularioDecision key={autorizacion.id_habilitacion} modal
@@ -501,6 +584,14 @@ export default function Habilitaciones() {
         guardando={Boolean(revocando)}
         onClose={() => { if (!revocando) setHabilitacionPorRevocar(null); }}
         onConfirm={(motivo) => revocarHabilitacion(habilitacionPorRevocar, motivo)}
+      />
+      <ImportarEstudiantesModal
+        mostrar={mostrarImportar}
+        onCerrar={() => setMostrarImportar(false)}
+        onImportado={handleImportado}
+        esDocente={esDocente}
+        materias={materiasDocente}
+        cargandoMaterias={cargandoMaterias}
       />
     </div>
   );

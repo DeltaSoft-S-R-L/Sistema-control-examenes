@@ -99,15 +99,13 @@ function RutasConSesion() {
               <Route path="/" element={<Dashboard />} />
             </Route>
 
-            {/* Administrador y docente: gestión de estudiantes */}
+            {/* Estudiantes: directorio de administración y vista docente unificada */}
             <Route
               element={
-                <ProtectedRoute
-                  rolesPermitidos={[ROLES.ADMINISTRADOR, ROLES.DOCENTE]}
-                />
+                <ProtectedRoute rolesPermitidos={[ROLES.ADMINISTRADOR, ROLES.DOCENTE]} />
               }
             >
-              <Route path="/estudiantes" element={<Estudiantes />} />
+              <Route path="/estudiantes" element={<PaginaEstudiantes />} />
             </Route>
 
             {/* Gestión académica de exámenes y habilitaciones: solo docente */}
@@ -169,6 +167,12 @@ function RutasConSesion() {
         <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
+}
+
+function PaginaEstudiantes() {
+  return getUsuario()?.rol === ROLES.ADMINISTRADOR
+    ? <Estudiantes />
+    : <Navigate to="/habilitaciones" replace />;
 }
 
 export default function App() {
