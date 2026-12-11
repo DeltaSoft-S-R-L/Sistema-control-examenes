@@ -13,6 +13,7 @@ use Illuminate\Validation\ValidationException;
 use App\Http\Resources\MotivoInhabilitacionResource;
 use App\Models\Examen;
 use App\Services\AuditService;
+use App\Services\ControladorAccesoService;
 use Illuminate\Support\Carbon;
 
 class HabilitacionController extends Controller
@@ -308,7 +309,12 @@ class HabilitacionController extends Controller
      * Consulta el estado y motivo de inhabilitación de un estudiante en un examen (HAB-02).
      * Resuelve en exactamente 1 sola consulta SQL incluyendo los datos del usuario que inhabilitó.
      */
-    public function consultarMotivo(string $examen, string $estudiante): \Illuminate\Http\JsonResponse
+    public function consultarMotivo(
+        Request $request,
+        string $examen,
+        string $estudiante,
+        ControladorAccesoService $controladorAcceso
+    ): \Illuminate\Http\JsonResponse
     {
         $habilitacion = Habilitacion::query()
             ->select([
@@ -325,6 +331,15 @@ class HabilitacionController extends Controller
             return response()->json([
                 'message' => 'El estudiante no se encuentra registrado en este examen.',
             ], 404);
+        }
+
+        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+            && !$controladorAcceso->puedeAccederAmbiente(
+                (int) $request->user()->id_usuario,
+                (int) $habilitacion->id_examen,
+                (int) $habilitacion->id_asignacion_ambiente
+            )) {
+            return response()->json(['message' => 'No tiene permisos para consultar al estudiante en este ambiente.'], 403);
         }
 
         $estaHabilitado = strtoupper((string) $habilitacion->estado) === 'HABILITADO';

@@ -143,6 +143,9 @@ class Ing01RegistroAccesoTest extends TestCase
             'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
             'estado' => 'HABILITADO',
         ]);
+
+        $this->asignarControladorDePrueba($this->controlador1, $this->examen, $this->asignacionAmbiente);
+        $this->asignarControladorDePrueba($this->controlador2, $this->examen, $this->asignacionAmbiente);
     }
 
     public function test_controlador_asignado_es_exactamente_el_que_ejecuto_la_llamada(): void

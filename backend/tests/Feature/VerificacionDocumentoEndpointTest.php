@@ -103,6 +103,8 @@ class VerificacionDocumentoEndpointTest extends TestCase
             'id_examen'     => $this->examen->id_examen,
             'estado'        => 'HABILITADO',
         ]);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen);
     }
 
     /**
@@ -273,7 +275,7 @@ class VerificacionDocumentoEndpointTest extends TestCase
     }
 
     /**
-     * 5. Examen inexistente retorna 404 EXAMEN_NO_ENCONTRADO.
+     * 5. Un controlador no consulta exámenes fuera de su asignación.
      */
     public function test_examen_inexistente_retorna_404_examen_no_encontrado(): void
     {
@@ -286,11 +288,7 @@ class VerificacionDocumentoEndpointTest extends TestCase
             'examen_id' => 999999,
         ]);
 
-        $response->assertStatus(404)
-            ->assertJson([
-                'code'  => 'EXAMEN_NO_ENCONTRADO',
-                'error' => 'EXAMEN_NO_ENCONTRADO',
-            ]);
+        $response->assertForbidden()->assertJsonPath('code', 'CONTROL_NO_ASIGNADO');
     }
 
     /**

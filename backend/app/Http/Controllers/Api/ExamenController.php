@@ -9,6 +9,7 @@ use App\Models\AsignacionAmbiente;
 use App\Models\Auditoria;
 use App\Models\Examen;
 use App\Services\AuditoriaService;
+use App\Services\ControladorAccesoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -40,12 +41,12 @@ class ExamenController extends Controller
     // GET /api/examenes
     // Parámetros opcionales: ?estado=&fecha=&id_asignatura=&buscar=
     // ─────────────────────────────────────────────
-    public function index(Request $request)
+    public function index(Request $request, ControladorAccesoService $controladorAcceso)
     {
         $usuario = $request->user();
         $rol = strtoupper($usuario?->rol?->nombre ?? '');
 
-        $query = Examen::with(['asignatura', 'asignacionesAmbiente.ambiente']);
+        $query = Examen::query()->with('asignatura');
 
         if ($rol === 'DOCENTE') {
             $query->whereIn('id_asignatura', function ($sub) use ($usuario) {
@@ -53,6 +54,17 @@ class ExamenController extends Controller
                     ->from('docente_asignatura')
                     ->where('id_usuario', $usuario->id_usuario);
             });
+            $query->with('asignacionesAmbiente.ambiente');
+        } elseif ($rol === 'CONTROL_INGRESO') {
+            $idUsuario = (int) $usuario->id_usuario;
+            $query->whereIn('id_examen', $controladorAcceso->examenesAsignados($idUsuario));
+            $asignacionesPermitidas = $controladorAcceso->asignacionesAmbiente($idUsuario);
+            $query->with(['asignacionesAmbiente' => function ($asignaciones) use ($asignacionesPermitidas) {
+                $asignaciones->whereIn('id_asignacion_ambiente', $asignacionesPermitidas)
+                    ->with('ambiente');
+            }]);
+        } else {
+            $query->with('asignacionesAmbiente.ambiente');
         }
 
         if ($request->filled('estado')) {
@@ -138,17 +150,36 @@ class ExamenController extends Controller
     // ─────────────────────────────────────────────
     // GET /api/examenes/{id}
     // ─────────────────────────────────────────────
-    public function show(Request $request, string $id)
+    public function show(Request $request, string $id, ControladorAccesoService $controladorAcceso)
     {
         $usuario = $request->user();
-        $examen = Examen::with([
-            'asignatura',
-            'asignacionesAmbiente.ambiente',
-            'reglas',
-            'habilitaciones.estudiante',
-        ])->findOrFail($id);
+        $usuario->loadMissing('rol');
+        $rol = strtoupper((string) $usuario->rol?->nombre);
 
-        if (!$this->docenteTieneMateria($usuario, (int) $examen->id_asignatura)) {
+        if ($rol === 'CONTROL_INGRESO'
+            && !$controladorAcceso->puedeAccederExamen((int) $usuario->id_usuario, (int) $id)) {
+            return response()->json(['message' => 'No tiene permisos para consultar este examen.'], 403);
+        }
+
+        $query = Examen::query()->with(['asignatura', 'reglas']);
+        if ($rol === 'CONTROL_INGRESO') {
+            $ambientesPermitidos = $controladorAcceso->asignacionesAmbiente((int) $usuario->id_usuario, (int) $id);
+            $query->with([
+                'asignacionesAmbiente' => function ($asignaciones) use ($ambientesPermitidos) {
+                    $asignaciones->whereIn('id_asignacion_ambiente', $ambientesPermitidos)
+                        ->with('ambiente');
+                },
+                'habilitaciones' => function ($habilitaciones) use ($ambientesPermitidos) {
+                    $habilitaciones->whereIn('id_asignacion_ambiente', $ambientesPermitidos)
+                        ->with('estudiante');
+                },
+            ]);
+        } else {
+            $query->with(['asignacionesAmbiente.ambiente', 'habilitaciones.estudiante']);
+        }
+        $examen = $query->findOrFail($id);
+
+        if ($rol === 'DOCENTE' && !$this->docenteTieneMateria($usuario, (int) $examen->id_asignatura)) {
             return response()->json([
                 'message' => 'No tiene permisos para consultar este examen.',
             ], 403);

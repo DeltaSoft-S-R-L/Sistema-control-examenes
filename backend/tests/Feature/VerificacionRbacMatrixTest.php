@@ -163,6 +163,8 @@ class VerificacionRbacMatrixTest extends TestCase
         // 6. Token QR firmado
         $qrService = app(QrTokenService::class);
         $this->validQrToken = $qrService->generar($this->estudiante);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen);
     }
 
     /*

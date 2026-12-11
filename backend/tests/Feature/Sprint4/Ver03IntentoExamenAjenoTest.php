@@ -140,6 +140,8 @@ class Ver03IntentoExamenAjenoTest extends TestCase
         // 6. Tokens QR
         $this->qrTokenEstudianteA = $this->qrService->generar($this->estudianteEnExamenA);
         $this->qrTokenEstudianteB = $this->qrService->generar($this->estudianteEnExamenB);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examenA);
     }
 
     /**
@@ -309,6 +311,7 @@ class Ver03IntentoExamenAjenoTest extends TestCase
             'estado'        => 'ACTIVO',
         ]);
         $tokenSegundoOperador = $segundoOperador->createToken('token-valeria')->plainTextToken;
+        $this->asignarControladorDePrueba($segundoOperador, $this->examenA);
 
         $response = $this->withHeaders([
             'Authorization' => "Bearer {$tokenSegundoOperador}",

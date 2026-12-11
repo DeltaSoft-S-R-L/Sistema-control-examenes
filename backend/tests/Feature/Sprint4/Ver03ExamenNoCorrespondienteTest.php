@@ -201,6 +201,9 @@ class Ver03ExamenNoCorrespondienteTest extends TestCase
         ]);
 
         // estudianteSinMateria → sin ningún registro de habilitación
+
+        $this->asignarControladorDePrueba($this->userControl, $this->examenA, $this->asignacionA);
+        $this->asignarControladorDePrueba($this->userControl, $this->examenB, $this->asignacionB);
     }
 
     // ─────────────────────────────────────────────────────────────────
@@ -383,9 +386,8 @@ class Ver03ExamenNoCorrespondienteTest extends TestCase
             ->where('id_examen', $this->examenA->id_examen)
             ->first();
 
-        // El estudiante A está asignado a asignacionA (ambienteA),
-        // pero intentamos registrarlo en asignacionB (ambienteB, examen B)
-        // → debe fallar con 422 y dejar traza en audit_logs
+        // El estudiante A está asignado a asignacionA, mientras asignacionB
+        // pertenece a otro examen y no está dentro del alcance del operador.
         $response = $this->withToken($this->tokenControl)
             ->postJson('/api/ingresos', [
                 'id_examen'              => $this->examenA->id_examen,
@@ -393,21 +395,8 @@ class Ver03ExamenNoCorrespondienteTest extends TestCase
                 'id_asignacion_ambiente' => $this->asignacionB->id_asignacion_ambiente, // aula incorrecta
             ]);
 
-        // La combinación (asignacion_ambiente, examen) no pertenece al mismo examen → error de validación
-        $response->assertStatus(422);
-
-        // Verificar que se registró la discrepancia en audit_logs
-        $log = AuditLog::where('accion', 'DISCREPANCIA_AMBIENTE_INGRESO')
-            ->latest('id_audit_log')
-            ->first();
-
-        $this->assertNotNull($log, 'Debe existir un registro DISCREPANCIA_AMBIENTE_INGRESO en audit_logs');
-        $this->assertEquals((string) $this->estudianteDeA->id_estudiante, $log->id_registro);
-
-        $info = $log->informacion;
-        $this->assertArrayHasKey('ambiente_intentado',  $info);
-        $this->assertArrayHasKey('ambiente_asignado',   $info);
-        $this->assertArrayHasKey('id_estudiante',       $info);
-        $this->assertArrayHasKey('id_usuario_control',  $info);
+        $response->assertForbidden()->assertJsonPath('code', 'CONTROL_NO_ASIGNADO');
+        $this->assertDatabaseCount('ingreso', 0);
+        $this->assertDatabaseMissing('audit_logs', ['accion' => 'DISCREPANCIA_AMBIENTE_INGRESO']);
     }
 }

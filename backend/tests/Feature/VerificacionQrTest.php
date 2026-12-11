@@ -107,6 +107,8 @@ class VerificacionQrTest extends TestCase
 
         // Token QR válido para el estudiante
         $this->validToken = $this->qrService->generar($this->estudiante);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen);
     }
 
     /**
@@ -310,7 +312,7 @@ class VerificacionQrTest extends TestCase
     }
 
     /**
-     * 7. Examen no encontrado retorna 404 EXAMEN_NO_ENCONTRADO.
+     * 7. Un controlador no consulta exámenes fuera de su asignación.
      */
     public function test_examen_inexistente_retorna_404_examen_no_encontrado(): void
     {
@@ -322,11 +324,7 @@ class VerificacionQrTest extends TestCase
             'examen_id' => 888888,
         ]);
 
-        $response->assertStatus(404)
-            ->assertJson([
-                'code'  => 'EXAMEN_NO_ENCONTRADO',
-                'error' => 'EXAMEN_NO_ENCONTRADO',
-            ]);
+        $response->assertForbidden()->assertJsonPath('code', 'CONTROL_NO_ASIGNADO');
     }
 
     /**

@@ -22,6 +22,7 @@ use App\Services\AuditService;
 use App\Services\AuditoriaService;
 use App\Services\HabilitacionService;
 use App\Services\EstudianteFotoService;
+use App\Services\ControladorAccesoService;
 use App\Services\PertenenciaExamenService;
 use App\Services\QrTokenService;
 use Illuminate\Http\JsonResponse;
@@ -57,7 +58,8 @@ class VerificacionController extends Controller
         Request $request,
         QrTokenService $qrTokenService,
         AuditService $auditService,
-        PertenenciaExamenService $pertenenciaService
+        PertenenciaExamenService $pertenenciaService,
+        ControladorAccesoService $controladorAcceso
     ): JsonResponse {
         $examenId = $request->input('examen_id');
         $token = $request->input('token');
@@ -76,6 +78,11 @@ class VerificacionController extends Controller
                 'code'    => CodigoErrorVerificacion::VALIDACION_FALLIDA->value,
                 'error'   => CodigoErrorVerificacion::VALIDACION_FALLIDA->value,
             ], 422);
+        }
+
+        $rechazoAcceso = $this->respuestaSiControladorNoAsignado($request, (int) $examenId, $controladorAcceso);
+        if ($rechazoAcceso) {
+            return $rechazoAcceso;
         }
 
         if ($token === null || $token === '' || !is_string($token)) {
@@ -175,6 +182,11 @@ class VerificacionController extends Controller
             ], 422);
         }
 
+        $rechazoSala = $this->respuestaSiEstudianteFueraDeSalaControl($request, $habilitacion);
+        if ($rechazoSala) {
+            return $rechazoSala;
+        }
+
         $rechazoHabilitacion = $this->respuestaSiNoPuedeIngresar(
             $habilitacion,
             $estudiante,
@@ -216,7 +228,8 @@ class VerificacionController extends Controller
     public function verificarPorDocumento(
         Request $request,
         AuditService $auditService,
-        PertenenciaExamenService $pertenenciaService
+        PertenenciaExamenService $pertenenciaService,
+        ControladorAccesoService $controladorAcceso
     ): JsonResponse {
         $rawTipo = $request->input('tipo');
         $tipo = is_string($rawTipo) ? strtoupper(trim($rawTipo)) : $rawTipo;
@@ -263,6 +276,11 @@ class VerificacionController extends Controller
                 'error'   => CodigoErrorVerificacion::VALIDACION_FALLIDA->value,
                 'errors'  => $validator->errors(),
             ], 422);
+        }
+
+        $rechazoAcceso = $this->respuestaSiControladorNoAsignado($request, (int) $examenId, $controladorAcceso);
+        if ($rechazoAcceso) {
+            return $rechazoAcceso;
         }
 
         $estudiante = Estudiante::with('foto')
@@ -330,6 +348,11 @@ class VerificacionController extends Controller
                 'code'    => CodigoErrorVerificacion::NO_ASOCIADO->value,
                 'error'   => CodigoErrorVerificacion::NO_ASOCIADO->value,
             ], 422);
+        }
+
+        $rechazoSala = $this->respuestaSiEstudianteFueraDeSalaControl($request, $habilitacion);
+        if ($rechazoSala) {
+            return $rechazoSala;
         }
 
         $rechazoHabilitacion = $this->respuestaSiNoPuedeIngresar(
@@ -448,6 +471,62 @@ class VerificacionController extends Controller
         ], 409);
     }
 
+    private function respuestaSiControladorNoAsignado(
+        Request $request,
+        int $idExamen,
+        ControladorAccesoService $controladorAcceso
+    ): ?JsonResponse {
+        if (strtoupper((string) $request->user()?->rol?->nombre) !== 'CONTROL_INGRESO') {
+            return null;
+        }
+
+        $idAsignacionAmbiente = $request->input('id_asignacion_ambiente');
+        if (!is_numeric($idAsignacionAmbiente)) {
+            $asignaciones = $controladorAcceso->asignacionesAmbiente(
+                (int) $request->user()->id_usuario,
+                $idExamen
+            )->pluck('id_asignacion_ambiente');
+            if ($asignaciones->count() === 1) {
+                $idAsignacionAmbiente = $asignaciones->first();
+                $request->merge(['id_asignacion_ambiente' => $idAsignacionAmbiente]);
+            }
+        }
+        if (!is_numeric($idAsignacionAmbiente)
+            || !$controladorAcceso->puedeAccederAmbiente(
+                (int) $request->user()->id_usuario,
+                $idExamen,
+                (int) $idAsignacionAmbiente
+            )) {
+            return response()->json([
+                'message' => 'No tiene acceso a este examen o ambiente.',
+                'code' => 'CONTROL_NO_ASIGNADO',
+                'error' => 'CONTROL_NO_ASIGNADO',
+            ], 403);
+        }
+
+        return null;
+    }
+
+    private function respuestaSiEstudianteFueraDeSalaControl(Request $request, Habilitacion $habilitacion): ?JsonResponse
+    {
+        if (strtoupper((string) $request->user()?->rol?->nombre) !== 'CONTROL_INGRESO') {
+            return null;
+        }
+
+        $idAsignacionAmbiente = $request->input('id_asignacion_ambiente');
+        if (!is_numeric($idAsignacionAmbiente)
+            || ($habilitacion->id_asignacion_ambiente !== null
+                && (int) $habilitacion->id_asignacion_ambiente !== (int) $idAsignacionAmbiente)) {
+            return response()->json([
+                'message' => 'El estudiante no está asignado a un ambiente que usted controle.',
+                'code' => 'CONTROL_NO_ASIGNADO',
+                'error' => 'CONTROL_NO_ASIGNADO',
+            ], 403);
+        }
+
+        return null;
+    }
+
     private function docentePuedeVerificar(Request $request, int $idEstudiante, int $idAsignatura): bool
     {
         $usuario = $request->user();
@@ -523,7 +602,8 @@ class VerificacionController extends Controller
      */
     public function verificarAmbiente(
         Request $request,
-        AmbienteValidacionService $ambienteService
+        AmbienteValidacionService $ambienteService,
+        ControladorAccesoService $controladorAcceso
     ): JsonResponse {
         $validated = $request->validate([
             'id_examen'              => ['required', 'integer', 'exists:examen,id_examen'],
@@ -558,6 +638,19 @@ class VerificacionController extends Controller
             ], 401);
         }
 
+        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+            && !$controladorAcceso->puedeAccederAmbiente(
+                (int) $idUsuario,
+                (int) $validated['id_examen'],
+                (int) $validated['id_asignacion_ambiente']
+            )) {
+            return response()->json([
+                'message' => 'No tiene acceso a este examen o ambiente.',
+                'code' => 'CONTROL_NO_ASIGNADO',
+                'error' => 'CONTROL_NO_ASIGNADO',
+            ], 403);
+        }
+
         // Buscar habilitación
         $habilitacion = null;
 
@@ -585,6 +678,11 @@ class VerificacionController extends Controller
                 'code'    => CodigoErrorVerificacion::NO_ASOCIADO->value,
                 'error'   => CodigoErrorVerificacion::NO_ASOCIADO->value,
             ], 422);
+        }
+
+        $rechazoSala = $this->respuestaSiEstudianteFueraDeSalaControl($request, $habilitacion);
+        if ($rechazoSala) {
+            return $rechazoSala;
         }
 
         // Validar estado de habilitación

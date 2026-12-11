@@ -185,6 +185,9 @@ class Ing04ValidacionAmbienteTest extends TestCase
             'id_asignacion_ambiente' => null,
             'estado'                 => 'HABILITADO',
         ]);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen, $this->asignacion691B);
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen, $this->asignacion690A);
     }
 
     /**
@@ -331,10 +334,9 @@ class Ing04ValidacionAmbienteTest extends TestCase
             'id_asignacion_ambiente' => $asignacionOtroExamen->id_asignacion_ambiente,
         ]);
 
-        $response->assertStatus(422)
+        $response->assertForbidden()
             ->assertJson([
-                'code'  => 'AMBIENTE_NO_CORRESPONDE',
-                'error' => 'AMBIENTE_NO_CORRESPONDE',
+                'code' => 'CONTROL_NO_ASIGNADO',
             ]);
 
         $this->assertDatabaseCount('ingreso', 0);
@@ -397,9 +399,9 @@ class Ing04ValidacionAmbienteTest extends TestCase
 
     /**
      * Endpoint dedicado POST /api/verificaciones/ambiente:
-     * Cuando hay discrepancia de aula, retorna HTTP 422 con AULA_INCORRECTA y audita el incidente.
+     * Un controlador asignado a una sala no puede consultar los datos de otra sala.
      */
-    public function test_endpoint_verificaciones_ambiente_retorna_422_cuando_hay_discrepancia(): void
+    public function test_endpoint_verificaciones_ambiente_deniega_otra_sala_fuera_del_alcance(): void
     {
         $response = $this->withHeaders([
             'Authorization' => "Bearer {$this->controlToken}",
@@ -410,29 +412,18 @@ class Ing04ValidacionAmbienteTest extends TestCase
             'id_asignacion_ambiente' => $this->asignacion690A->id_asignacion_ambiente,
         ]);
 
-        $response->assertStatus(422)
+        $response->assertForbidden()
             ->assertJson([
-                'message'           => 'El estudiante está asignado a otra aula.',
-                'code'              => 'AULA_INCORRECTA',
-                'error'             => 'AULA_INCORRECTA',
-                'ambiente_asignado' => [
-                    'id_ambiente'            => $this->ambiente691B->id_ambiente,
-                    'id_asignacion_ambiente' => $this->asignacion691B->id_asignacion_ambiente,
-                    'codigo'                 => '691B',
-                    'nombre'                 => 'Aula 691B',
-                    'ubicacion'              => 'Edificio Nuevo - Piso 2',
-                ],
+                'code' => 'CONTROL_NO_ASIGNADO',
             ]);
 
-        $this->assertDatabaseHas('intento_ingreso', [
-            'id_estudiante'          => $this->estudiante691B->id_estudiante,
-            'id_examen'              => $this->examen->id_examen,
-            'id_asignacion_ambiente' => $this->asignacion690A->id_asignacion_ambiente,
-            'motivo'                 => 'AULA_INCORRECTA',
+        $this->assertDatabaseMissing('intento_ingreso', [
+            'id_estudiante' => $this->estudiante691B->id_estudiante,
+            'id_examen' => $this->examen->id_examen,
         ]);
 
-        $this->assertDatabaseHas('audit_logs', [
-            'accion'  => 'DISCREPANCIA_AMBIENTE_INGRESO',
+        $this->assertDatabaseMissing('audit_logs', [
+            'accion' => 'DISCREPANCIA_AMBIENTE_INGRESO',
             'entidad' => 'ingreso',
         ]);
     }

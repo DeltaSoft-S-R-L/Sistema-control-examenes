@@ -4,14 +4,18 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Ambiente;
+use App\Services\ControladorAccesoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class AmbienteController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, ControladorAccesoService $controladorAcceso)
     {
         $query = Ambiente::query();
+        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO') {
+            $query->whereIn('id_ambiente', $controladorAcceso->ambientesFisicos((int) $request->user()->id_usuario));
+        }
 
         if ($request->filled('estado')) {
             $estado = strtoupper($request->estado);
@@ -50,9 +54,17 @@ class AmbienteController extends Controller
         return response()->json(Ambiente::create($data), 201);
     }
 
-    public function show(string $id)
+    public function show(Request $request, string $id, ControladorAccesoService $controladorAcceso)
     {
-        return response()->json(Ambiente::findOrFail($id));
+        $ambiente = Ambiente::findOrFail($id);
+        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+            && !$controladorAcceso->ambientesFisicos((int) $request->user()->id_usuario)
+                ->where('id_ambiente', $id)
+                ->exists()) {
+            return response()->json(['message' => 'No tiene permisos para consultar este ambiente.'], 403);
+        }
+
+        return response()->json($ambiente);
     }
 
     public function update(Request $request, string $id)

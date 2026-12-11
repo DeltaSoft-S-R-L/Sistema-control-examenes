@@ -176,6 +176,8 @@ class VerificacionEstudianteTest extends TestCase
             'motivo'                 => 'No cumple requisito de asistencia mínima (65%)',
         ]);
         // $this->estudianteNoAsociado no tiene registro en Habilitacion
+
+        $this->asignarControladorDePrueba($this->userControl, $this->examen, $this->asignacionAmbiente);
     }
 
     // ─────────────────────────────────────────────────────────────────

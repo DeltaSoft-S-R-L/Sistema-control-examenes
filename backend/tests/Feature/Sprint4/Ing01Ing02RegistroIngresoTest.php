@@ -169,6 +169,8 @@ class Ing01Ing02RegistroIngresoTest extends TestCase
             'motivo_tipo'    => 'MORA',
             'motivo_detalle' => 'Pendiente pago de matrícula',
         ]);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen, $this->asignacionAmbiente);
     }
 
     /**

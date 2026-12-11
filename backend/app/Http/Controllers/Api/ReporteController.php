@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Examen;
+use App\Services\ControladorAccesoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -20,6 +21,8 @@ class ReporteController extends Controller
                 $sub->select('id_asignatura')->from('docente_asignatura')
                     ->where('id_usuario', $usuario->id_usuario);
             });
+        } elseif (strtoupper((string) $usuario?->rol?->nombre) === 'CONTROL_INGRESO') {
+            $query->whereIn('id_examen', app(ControladorAccesoService::class)->examenesAsignados((int) $usuario->id_usuario));
         }
 
         return response()->json($query->get(['id_examen', 'id_asignatura', 'nombre', 'fecha', 'hora_inicio', 'estado']));
@@ -50,6 +53,11 @@ class ReporteController extends Controller
                 ->where('da.id_asignatura', $examen->id_asignatura)
                 ->select('e.id_estudiante');
             $rows->whereIn('h.id_estudiante', $idsEstudiantes);
+        } elseif (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO') {
+            $rows->whereIn(
+                DB::raw('COALESCE(h.id_asignacion_ambiente, i.id_asignacion_ambiente)'),
+                app(ControladorAccesoService::class)->asignacionesAmbiente((int) $request->user()->id_usuario, $id)
+            );
         }
 
         $rows = $rows->get([
@@ -104,6 +112,10 @@ class ReporteController extends Controller
             $incidenciasQuery->where(function ($query) use ($idsEstudiantes) {
                 $query->whereNull('i.id_estudiante')->orWhereIn('i.id_estudiante', $idsEstudiantes);
             });
+        } elseif (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO') {
+            $asignaciones = app(ControladorAccesoService::class)->asignacionesAmbiente((int) $request->user()->id_usuario, $id);
+            $intentos->whereIn('ii.id_asignacion_ambiente', $asignaciones);
+            $incidenciasQuery->whereIn('i.id_asignacion_ambiente', $asignaciones);
         }
 
         $intentos = $intentos->get(['ii.id_intento', 'ii.fecha_hora', 'ii.motivo', 'e.id_estudiante', 'e.nombre', 'e.apellido', 'e.ci', 'e.codigo_universitario', 'u.nombre as operador', 'u.apellido as apellido_operador', 'a.nombre as ambiente', 'a.codigo as codigo_ambiente']);
@@ -123,6 +135,11 @@ class ReporteController extends Controller
                 ->where('da.id_asignatura', $examen->id_asignatura)
                 ->select('e.id_estudiante');
             $expulsiones->whereIn('h.id_estudiante', $idsEstudiantes);
+        } elseif (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO') {
+            $expulsiones->whereIn(
+                DB::raw('COALESCE(h.id_asignacion_ambiente, i.id_asignacion_ambiente)'),
+                app(ControladorAccesoService::class)->asignacionesAmbiente((int) $request->user()->id_usuario, $id)
+            );
         }
 
         return response()->json([
@@ -144,6 +161,10 @@ class ReporteController extends Controller
         $usuario = $request->user();
         if (strtoupper((string) $usuario?->rol?->nombre) === 'DOCENTE' && !DB::table('docente_asignatura')
             ->where('id_usuario', $usuario->id_usuario)->where('id_asignatura', $examen->id_asignatura)->exists()) {
+            return response()->json(['message' => 'No tiene permisos para consultar este examen.'], 403);
+        }
+        if (strtoupper((string) $usuario?->rol?->nombre) === 'CONTROL_INGRESO'
+            && !app(ControladorAccesoService::class)->puedeAccederExamen((int) $usuario->id_usuario, $id)) {
             return response()->json(['message' => 'No tiene permisos para consultar este examen.'], 403);
         }
 

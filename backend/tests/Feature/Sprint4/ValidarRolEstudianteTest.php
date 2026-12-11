@@ -174,6 +174,8 @@ class ValidarRolEstudianteTest extends SQLiteSeguroTestCase
         ]);
         $this->tokenControl = $this->controlIngreso
             ->createToken('test-control')->plainTextToken;
+
+        $this->asignarControladorDePrueba($this->controlIngreso, $this->examen, $this->asignacionAmbiente);
     }
 
     // ─────────────────────────────────────────────────────────────────

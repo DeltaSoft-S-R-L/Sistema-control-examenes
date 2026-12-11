@@ -151,6 +151,8 @@ class Ing0102IngresoResourceTest extends TestCase
             'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
             'estado' => 'HABILITADO',
         ]);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen, $this->asignacionAmbiente);
     }
 
     public function test_post_ingresos_retorna_201_con_recurso_ingreso_resource_y_estructura_valida(): void

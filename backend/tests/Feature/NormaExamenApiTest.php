@@ -166,6 +166,8 @@ class NormaExamenApiTest extends TestCase
             'id_estudiante' => $this->estudiante2->id_estudiante,
             'estado' => 'HABILITADO',
         ]);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen1);
     }
 
     private function headers(string $token): array

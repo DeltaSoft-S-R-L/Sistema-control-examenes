@@ -16,6 +16,7 @@ use App\Models\IntentoIngreso;
 use App\Services\AmbienteValidacionService;
 use App\Services\AuditService;
 use App\Services\HabilitacionService;
+use App\Services\ControladorAccesoService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,7 +26,7 @@ use Illuminate\Support\Facades\Log;
 
 class IngresoController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, ControladorAccesoService $controladorAcceso)
     {
         // Incluir ingresos confirmados y rechazos, manteniendo el historial limitado
         // a las materias y carreras asignadas cuando consulta un docente.
@@ -62,6 +63,10 @@ class IngresoController extends Controller
                 })
                 ->where('da.id_usuario', $idUsuario)
                 ->select('ii.id_intento'));
+        } elseif (strtoupper((string) $usuario?->rol?->nombre) === 'CONTROL_INGRESO') {
+            $ambientesPermitidos = $controladorAcceso->asignacionesAmbiente((int) $usuario->id_usuario);
+            $queryIngresos->whereIn('id_asignacion_ambiente', $ambientesPermitidos);
+            $queryIntentos->whereIn('id_asignacion_ambiente', $ambientesPermitidos);
         }
 
         if ($request->has('id_examen')) {
@@ -117,7 +122,11 @@ class IngresoController extends Controller
      * Registrar el acceso físico de un estudiante vinculando el id_usuario autenticado (ING-01 e ING-02).
      * POST /api/ingresos
      */
-    public function store(Request $request, AmbienteValidacionService $ambienteService): JsonResponse
+    public function store(
+        Request $request,
+        AmbienteValidacionService $ambienteService,
+        ControladorAccesoService $controladorAcceso
+    ): JsonResponse
     {
         // 1. Validación de campos requeridos
         $validated = $request->validate([
@@ -141,6 +150,18 @@ class IngresoController extends Controller
             return response()->json([
                 'message' => 'No autenticado.',
             ], 401);
+        }
+
+        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+            && !$controladorAcceso->puedeAccederAmbiente(
+                (int) $idUsuario,
+                (int) $validated['id_examen'],
+                (int) $validated['id_asignacion_ambiente']
+            )) {
+            return response()->json([
+                'message' => 'No tiene permisos para registrar ingresos en este examen o ambiente.',
+                'code' => 'CONTROL_NO_ASIGNADO',
+            ], 403);
         }
 
         // 3. Validar consistencia de Habilitación y Pertenencia al Examen
@@ -295,7 +316,7 @@ class IngresoController extends Controller
 
         // 7. Persistencia transaccional atómica de ingreso + auditoría forzando reloj del servidor now() (ING-02 / ING-03)
         try {
-            $ingreso = DB::transaction(function () use ($validated, $habilitacion, $idUsuario, $ambienteService) {
+            $ingreso = DB::transaction(function () use ($validated, $habilitacion, $idUsuario, $ambienteService, $controladorAcceso, $request) {
                 // Releer con bloqueo: una autorización puede revocarse después de
                 // verificar la identidad y antes de confirmar el ingreso.
                 $habilitacionActual = Habilitacion::with('estudiante.foto')
@@ -328,6 +349,18 @@ class IngresoController extends Controller
                         'code' => CodigoErrorVerificacion::AMBIENTE_NO_CORRESPONDE->value,
                         'error' => CodigoErrorVerificacion::AMBIENTE_NO_CORRESPONDE->value,
                     ], 422);
+                }
+
+                if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+                    && !$controladorAcceso->puedeAccederAmbiente(
+                        (int) $idUsuario,
+                        (int) $validated['id_examen'],
+                        (int) $validated['id_asignacion_ambiente']
+                    )) {
+                    return response()->json([
+                        'message' => 'No tiene permisos para registrar ingresos en este examen o ambiente.',
+                        'code' => 'CONTROL_NO_ASIGNADO',
+                    ], 403);
                 }
 
                 $validacionAmbienteActual = $ambienteService->validarCorrespondencia(
@@ -490,7 +523,7 @@ class IngresoController extends Controller
         ], 409);
     }
 
-    public function show(string $id)
+    public function show(Request $request, string $id, ControladorAccesoService $controladorAcceso)
     {
         $ingreso = Ingreso::with([
             'habilitacion.estudiante',
@@ -499,9 +532,17 @@ class IngresoController extends Controller
             'expulsion',
             'autorizacionExcepcional.usuario',
         ])->findOrFail($id);
-        $usuario = request()->user();
+        $usuario = $request->user();
         if (strtoupper((string) $usuario?->rol?->nombre) === 'DOCENTE'
             && !$this->docentePuedeControlar((int) $ingreso->id_examen, (int) $ingreso->habilitacion?->id_estudiante, (int) $usuario->id_usuario)) {
+            return response()->json(['message' => 'No tiene permisos para consultar este ingreso.'], 403);
+        }
+        if (strtoupper((string) $usuario?->rol?->nombre) === 'CONTROL_INGRESO'
+            && !$controladorAcceso->puedeAccederAmbiente(
+                (int) $usuario->id_usuario,
+                (int) $ingreso->id_examen,
+                (int) $ingreso->id_asignacion_ambiente
+            )) {
             return response()->json(['message' => 'No tiene permisos para consultar este ingreso.'], 403);
         }
 

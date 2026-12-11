@@ -51,6 +51,8 @@ class Inc01ExpulsionEstudianteTest extends TestCase
         $this->estudiante = Estudiante::create(['ci' => '1234567', 'nombre' => 'Ana', 'apellido' => 'Pérez', 'codigo_universitario' => '20240001', 'id_carrera' => $carrera->id_carrera, 'correo' => 'ana@test.bo', 'estado' => 'ACTIVO']);
         $this->habilitacion = Habilitacion::create(['id_estudiante' => $this->estudiante->id_estudiante, 'id_examen' => $this->examen->id_examen, 'id_asignacion_ambiente' => $asignacion->id_asignacion_ambiente, 'estado' => 'HABILITADO']);
         $this->ingreso = Ingreso::create(['id_examen' => $this->examen->id_examen, 'id_habilitacion' => $this->habilitacion->id_habilitacion, 'id_asignacion_ambiente' => $asignacion->id_asignacion_ambiente, 'id_usuario' => $this->operador->id_usuario]);
+
+        $this->asignarControladorDePrueba($this->operador, $this->examen);
     }
 
     private function conToken(): static

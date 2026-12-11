@@ -231,6 +231,7 @@ export default function ControlIngreso() {
         tipo: tipoDocumento,
         valor: identificador.trim(),
         examen_id: examenSeleccionado,
+        id_asignacion_ambiente: asignacionSeleccionada,
       });
 
       const resultadoVerificado = await guardarResultadoVerificacion(res.data);
@@ -277,6 +278,7 @@ export default function ControlIngreso() {
       const res = await api.post("/verificaciones/qr", {
         token: token.trim(),
         examen_id: examenSeleccionado,
+        id_asignacion_ambiente: asignacionSeleccionada,
       });
 
       const resultadoVerificado = await guardarResultadoVerificacion(res.data);

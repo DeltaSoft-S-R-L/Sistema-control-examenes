@@ -127,6 +127,9 @@ class NormasIntegracionTest extends TestCase
             'id_estudiante' => $this->estudiante->id_estudiante,
             'estado'        => 'HABILITADO',
         ]);
+
+        $asignacionControl = $this->asignarControladorDePrueba($this->userControl, $this->examen);
+        $this->habilitacion->update(['id_asignacion_ambiente' => $asignacionControl->id_asignacion_ambiente]);
     }
 
     private function headers(string $token): array
