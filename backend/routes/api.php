@@ -115,6 +115,9 @@ Route::get('/docente/mis-materias', [
 
         // Revocación de acceso de usuarios
         Route::match(['patch', 'post'], '/usuarios/{id}/revocar', [UsuarioController::class, 'revocar']);
+
+        // Reporte administrativo de asignaciones docentes por carrera.
+        Route::get('/reportes/docentes', [\App\Http\Controllers\Api\ReporteDocentesController::class, 'index']);
     });
 
     /*

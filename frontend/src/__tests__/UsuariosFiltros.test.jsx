@@ -1,6 +1,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 
 const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }));
 
@@ -44,7 +45,7 @@ describe('filtros de docentes por carrera', () => {
   afterEach(() => cleanup());
 
   it('carga filtros encadenados y envía todos los criterios junto a nombre/apellido', async () => {
-    render(<Usuarios />);
+    render(<MemoryRouter><Usuarios /></MemoryRouter>);
 
     fireEvent.change(await screen.findByLabelText('Filtrar por rol'), { target: { value: '2' } });
     const facultad = await screen.findByLabelText('Facultad');

@@ -19,6 +19,7 @@ import ControlIngreso from "./pages/ControlIngreso";
 import VerificacionMovil from "./pages/VerificacionMovil";
 import Incidencias from "./pages/Incidencias";
 import Reportes from "./pages/Reportes";
+import ReporteDocentes from "./pages/ReporteDocentes";
 
 import { getUsuario, normalizarUsuario, ROLES } from "./utils/auth";
 
@@ -124,6 +125,7 @@ function RutasConSesion() {
             >
               <Route path="/usuarios" element={<Usuarios />} />
               <Route path="/ambientes" element={<Ambientes />} />
+              <Route path="/reportes/docentes" element={<ReporteDocentes />} />
             </Route>
 
             {/* Docente y personal de control: operación del examen */}

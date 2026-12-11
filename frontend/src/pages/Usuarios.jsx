@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import api from "../services/api";
 import EditarUsuarioModal from "../components/usuarios/EditarUsuarioModal";
 import NuevoUsuarioModal from "../components/NuevoUsuarioModal";
@@ -43,6 +44,14 @@ export default function Usuarios() {
   const [recargarUsuarios, setRecargarUsuarios] = useState(0);
   const idRolDocente = rolesDisponibles.find((rol) => rol.nombre === "DOCENTE")?.id_rol;
   const mostrarFiltrosAcademicos = Boolean(idRolDocente) && String(filtroRol) === String(idRolDocente);
+
+  const paramsReporteDocentes = new URLSearchParams();
+  if (idFacultad) paramsReporteDocentes.set("id_facultad", idFacultad);
+  if (idCarrera) paramsReporteDocentes.set("id_carrera", idCarrera);
+  if (idAsignatura) paramsReporteDocentes.set("id_asignatura", idAsignatura);
+  if (buscar.trim()) paramsReporteDocentes.set("buscar", buscar.trim());
+  const filtrosReporteDocentes = paramsReporteDocentes.toString();
+  const rutaReporteDocentes = `/reportes/docentes${filtrosReporteDocentes ? `?${filtrosReporteDocentes}` : ""}`;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -325,12 +334,17 @@ export default function Usuarios() {
             Administración de usuarios con acceso al sistema
           </p>
         </div>
-        <button
-          className="btn btn-primary fw-bold px-4"
-          onClick={() => setMostrarNuevoModal(true)}
-        >
-          Nuevo Usuario
-        </button>
+        <div className="d-flex flex-wrap gap-2">
+          <Link className="btn btn-outline-primary fw-bold px-4" to={rutaReporteDocentes}>
+            <i className="bi bi-file-earmark-bar-graph me-2" />Reporte de docentes
+          </Link>
+          <button
+            className="btn btn-primary fw-bold px-4"
+            onClick={() => setMostrarNuevoModal(true)}
+          >
+            Nuevo Usuario
+          </button>
+        </div>
       </div>
 
       {mensaje && (
