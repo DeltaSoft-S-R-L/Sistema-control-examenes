@@ -135,7 +135,7 @@ class ExamenController extends Controller
                 'EXAMEN',
                 $examen->id_examen,
                 'EXITO',
-                "Creación de examen '{$examen->nombre}' (Fecha: {$examen->fecha->format('Y-m-d')}, Hora: {$examen->hora_inicio}, Duración: {$examen->duracion_minutos}m, Estado: {$examen->estado}, Ambiente: {$ambienteInfo})."
+                "Creación de examen '{$examen->nombre}' (Fecha: {$examen->fecha->format('Y-m-d')}, Hora: {$examen->hora_inicio}, Duración: {$examen->duracion_minutos}m, Estado: {$examen->estado}, Foto requerida: ".(!empty($examen->requiere_foto) ? 'Sí' : 'No').", Ambiente: {$ambienteInfo})."
             );
 
             return $examenCargado;
@@ -217,6 +217,7 @@ class ExamenController extends Controller
             'duracion_minutos' => $examen->duracion_minutos,
             'estado'           => $examen->estado,
             'id_asignatura'    => $examen->id_asignatura,
+            'requiere_foto'    => $examen->requiere_foto,
         ];
 
         $actualizarAmbientes = false;

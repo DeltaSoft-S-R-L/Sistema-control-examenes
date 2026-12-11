@@ -94,4 +94,53 @@ describe('vista unificada de estudiantes docentes', () => {
     const materia = await screen.findByLabelText(/Materia de destino/);
     expect(materia).toHaveTextContent('MAT-03 · Materia tres');
   });
+
+  it('alerta por fotografías ausentes o inválidas si el examen las requiere', async () => {
+    mockGet.mockImplementation((path) => {
+      if (path === '/examenes') {
+        return Promise.resolve({ data: [{ id_examen: 7, id_asignatura: 3, nombre: 'Parcial de prueba', requiere_foto: true }] });
+      }
+      if (path === '/docente/mis-materias') {
+        return Promise.resolve({ data: { materias: [] } });
+      }
+      if (path === '/estudiantes') {
+        return Promise.resolve({ data: { data: [
+          { id_estudiante: 12, codigo_universitario: 'SIS-12', nombre: 'Ana', apellido: 'Valida', foto: { estado_validacion: 'APROBADA' } },
+          { id_estudiante: 13, codigo_universitario: 'SIS-13', nombre: 'Luis', apellido: 'SinFoto', foto: null },
+          { id_estudiante: 14, codigo_universitario: 'SIS-14', nombre: 'Rosa', apellido: 'Invalida', foto: { estado_validacion: 'RECHAZADA' } },
+        ], last_page: 1 } });
+      }
+      if (path === '/habilitaciones') return Promise.resolve({ data: { data: [], last_page: 1 } });
+      return Promise.resolve({ data: [] });
+    });
+
+    render(<MemoryRouter><Habilitaciones /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Examen'), { target: { value: '7' } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('2 estudiantes visibles no tienen una fotografía aprobada.');
+    expect(screen.getByText('Requerida: sin foto')).toBeInTheDocument();
+    expect(screen.getByText('Requerida: no válida')).toBeInTheDocument();
+  });
+
+  it('no muestra la alerta por examen cuando el requisito está desactivado', async () => {
+    mockGet.mockImplementation((path) => {
+      if (path === '/examenes') {
+        return Promise.resolve({ data: [{ id_examen: 7, id_asignatura: 3, nombre: 'Parcial de prueba', requiere_foto: false }] });
+      }
+      if (path === '/docente/mis-materias') return Promise.resolve({ data: { materias: [] } });
+      if (path === '/estudiantes') {
+        return Promise.resolve({ data: { data: [
+          { id_estudiante: 13, codigo_universitario: 'SIS-13', nombre: 'Luis', apellido: 'SinFoto', foto: null },
+        ], last_page: 1 } });
+      }
+      if (path === '/habilitaciones') return Promise.resolve({ data: { data: [], last_page: 1 } });
+      return Promise.resolve({ data: [] });
+    });
+
+    render(<MemoryRouter><Habilitaciones /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Examen'), { target: { value: '7' } });
+
+    expect(await screen.findByText('Sin fotografía')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });

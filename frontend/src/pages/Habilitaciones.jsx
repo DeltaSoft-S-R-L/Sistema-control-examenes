@@ -166,6 +166,10 @@ export default function Habilitaciones() {
       .map((estudiante) => Number(estudiante.id_estudiante)),
     [estudiantesVisibles, habilitacionesPorEstudiante],
   );
+  const requiereFoto = Boolean(examenActual?.requiere_foto);
+  const estudiantesSinFotoValida = estudiantesVisibles.filter((estudiante) => (
+    String(estudiante.foto?.estado_validacion || '').trim().toLowerCase() !== 'aprobada'
+  ));
   const paginaSeleccionada = idsSeleccionables.length > 0 && idsSeleccionables.every((id) => seleccionados.includes(id));
 
   const cambiarExamen = (event) => {
@@ -479,6 +483,7 @@ export default function Habilitaciones() {
                     const pendiente = !estado;
                     const foto = estudiante.foto || habilitacion?.estudiante?.foto;
                     const estadoFoto = String(foto?.estado_validacion || '').trim().toLowerCase();
+                    const fotoNoValida = estadoFoto !== 'aprobada';
                     const aula = habilitacion?.asignacion_ambiente?.ambiente;
                     return <tr key={estudiante.id_estudiante}>
                     <td className="ps-4">
@@ -497,9 +502,15 @@ export default function Habilitaciones() {
                       {estadoFoto === 'aprobada' ? (
                         <span className="badge text-bg-success">Válida</span>
                       ) : foto ? (
-                        <span className="badge text-bg-warning">No válida</span>
+                        <span className={`badge ${requiereFoto ? 'text-bg-danger' : 'text-bg-warning'}`}>
+                          {requiereFoto && fotoNoValida ? 'Requerida: no válida' : 'No válida'}
+                        </span>
                       ) : (
-                        <span className="text-muted">Sin fotografía</span>
+                        requiereFoto ? (
+                          <span className="badge text-bg-danger">Requerida: sin foto</span>
+                        ) : (
+                          <span className="text-muted">Sin fotografía</span>
+                        )
                       )}
                     </td>
                     <td>{estudiante.nombre} {estudiante.apellido}</td>
@@ -558,6 +569,16 @@ export default function Habilitaciones() {
           </div>
         )}
       </div>
+
+      {requiereFoto && estudiantesSinFotoValida.length > 0 && (
+        <div className="alert alert-warning d-flex align-items-start gap-2 mt-4" role="alert">
+          <i className="bi bi-camera-fill mt-1" aria-hidden="true" />
+          <div>
+            <strong>Fotografía requerida para este examen.</strong>{' '}
+            {estudiantesSinFotoValida.length} {estudiantesSinFotoValida.length === 1 ? 'estudiante visible no tiene' : 'estudiantes visibles no tienen'} una fotografía aprobada.
+          </div>
+        </div>
+      )}
 
       {autorizacion && (
         <FormularioDecision key={autorizacion.id_habilitacion} modal

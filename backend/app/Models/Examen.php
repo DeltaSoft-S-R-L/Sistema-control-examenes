@@ -23,10 +23,16 @@ class Examen extends Model
         'duracion_minutos',
         'descripcion',
         'estado',
+        'requiere_foto',
     ];
 
     protected $casts = [
         'fecha' => 'date',
+        'requiere_foto' => 'boolean',
+    ];
+
+    protected $attributes = [
+        'requiere_foto' => false,
     ];
 
     public function asignatura()

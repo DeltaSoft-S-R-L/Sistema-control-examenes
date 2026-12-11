@@ -58,6 +58,7 @@ class UpdateExamenRequest extends FormRequest
                 'string',
                 'in:PROGRAMADO,EN_CURSO,FINALIZADO,CANCELADO,programado,en_curso,finalizado,cancelado',
             ],
+            'requiere_foto' => ['sometimes', 'boolean'],
             'id_ambiente' => [
                 'nullable',
                 'integer',
