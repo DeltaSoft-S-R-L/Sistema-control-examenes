@@ -475,6 +475,9 @@ export default function Estudiantes() {
         mostrar={mostrarModal}
         onCerrar={() => setMostrarModal(false)}
         onImportado={handleImportado}
+        esDocente={!esAdministrador}
+        materias={materiasDocente}
+        cargandoMaterias={cargandoMaterias}
       />
 
       {/* Modal para editar estudiantes */}

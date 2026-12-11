@@ -37,13 +37,13 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
             '71827364,202600701,Ana,Quispe,ana.importada@example.test,ACTIVO,CDOC,MAT-AUT',
         ]) . "\n";
 
-        $primera = $this->importarCsv($csv);
+        $primera = $this->importarCsv($csv, $contexto['asignaturaAutorizada']->id_asignatura);
         $primera->assertOk()->assertJson([
             'importados' => 1,
             'errores' => [],
         ]);
 
-        $segunda = $this->importarCsv($csv);
+        $segunda = $this->importarCsv($csv, $contexto['asignaturaAutorizada']->id_asignatura);
         $segunda->assertOk()->assertJson([
             'importados' => 1,
             'errores' => [],
@@ -70,7 +70,7 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
             '61728354,202600702,Luis,Rojas,luis.ajeno@example.test,ACTIVO,CDOC,MAT-AJENA',
         ]) . "\n";
 
-        $response = $this->importarCsv($csv);
+        $response = $this->importarCsv($csv, $contexto['asignaturaAutorizada']->id_asignatura);
 
         $response->assertOk()
             ->assertJsonPath('importados', 0)
@@ -78,6 +78,77 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
             ->assertJsonPath('errores.0.fila', 2);
         $this->assertSame(0, Estudiante::where('codigo_universitario', '202600702')->count());
         $this->assertSame(0, Usuario::where('username', '202600702')->count());
+    }
+
+    public function test_verificar_csv_muestra_existentes_nuevos_y_duplicados_sin_escribir(): void
+    {
+        Mail::fake();
+        $contexto = $this->crearContextoDocente();
+        Sanctum::actingAs($contexto['docente']);
+
+        $existente = Estudiante::create([
+            'ci' => '71827365',
+            'codigo_universitario' => '202600704',
+            'nombre' => 'Rosa',
+            'apellido' => 'Mamani',
+            'id_carrera' => $contexto['carrera']->id_carrera,
+            'correo' => 'rosa.existente@example.test',
+            'estado' => 'ACTIVO',
+        ]);
+        $nuevo = '91827364,202600703,Luis,Rojas,luis.nuevo@example.test,ACTIVO,CDOC,MAT-AUT';
+        $existenteCsv = '71827365,202600704,Rosa,Mamani,rosa.existente@example.test,ACTIVO,CDOC,MAT-AUT';
+        $invalido = '61728356,202600705,Elena,Choque,correo-invalido,ACTIVO,CDOC,MAT-AUT';
+        $csv = implode("\n", [
+            'ci,codigo_universitario,nombre,apellido,correo,estado,carrera,asignaturas',
+            $nuevo,
+            $nuevo,
+            $existenteCsv,
+            $invalido,
+        ]) . "\n";
+
+        $response = $this->importarCsv(
+            $csv,
+            $contexto['asignaturaAutorizada']->id_asignatura,
+            '/api/estudiantes/importar/verificar'
+        );
+
+        $response->assertOk()
+            ->assertJsonPath('message', 'Verificación completada. No se guardaron cambios.')
+            ->assertJsonPath('materia_destino.codigo', 'MAT-AUT')
+            ->assertJsonPath('resumen.nuevos', 1)
+            ->assertJsonPath('resumen.existentes', 1)
+            ->assertJsonPath('resumen.duplicados', 1)
+            ->assertJsonPath('resumen.con_errores', 2)
+            ->assertJsonPath('resumen.importables', 2)
+            ->assertJsonPath('data.0.estado', 'NUEVO')
+            ->assertJsonPath('data.1.estado', 'DUPLICADO')
+            ->assertJsonPath('data.2.estado', 'EXISTENTE')
+            ->assertJsonPath('data.3.estado', 'ERROR');
+
+        $this->assertSame(0, Estudiante::where('codigo_universitario', '202600703')->count());
+        $this->assertSame(1, Estudiante::where('id_estudiante', $existente->id_estudiante)->count());
+        $this->assertSame(0, Usuario::whereIn('username', ['202600703', '202600704'])->count());
+        $this->assertSame(0, DB::table('estudiante_asignatura')->where('id_estudiante', $existente->id_estudiante)->count());
+        Mail::assertNothingSent();
+    }
+
+    public function test_docente_no_puede_verificar_una_materia_que_no_tiene_asignada(): void
+    {
+        $contexto = $this->crearContextoDocente();
+        Sanctum::actingAs($contexto['docente']);
+        $csv = implode("\n", [
+            'ci,codigo_universitario,nombre,apellido,correo,estado,carrera,asignaturas',
+            '51728356,202600706,Elena,Choque,elena.ajena@example.test,ACTIVO,CDOC,MAT-AJENA',
+        ]) . "\n";
+
+        $this->importarCsv(
+            $csv,
+            $contexto['asignaturaAjena']->id_asignatura,
+            '/api/estudiantes/importar/verificar'
+        )->assertForbidden();
+
+        $this->assertSame(0, Estudiante::where('codigo_universitario', '202600706')->count());
+        $this->assertSame(0, Usuario::where('username', '202600706')->count());
     }
 
     private function crearContextoDocente(): array
@@ -113,17 +184,19 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
             'docente' => $docente,
             'carrera' => $carrera,
             'asignaturaAutorizada' => $autorizada,
+            'asignaturaAjena' => $ajena,
         ];
     }
 
-    private function importarCsv(string $contenido)
+    private function importarCsv(string $contenido, int $idAsignatura, string $rutaApi = '/api/estudiantes/importar')
     {
         $ruta = tempnam(sys_get_temp_dir(), 'csv_docente_');
         file_put_contents($ruta, $contenido);
 
         try {
-            return $this->postJson('/api/estudiantes/importar', [
+            return $this->postJson($rutaApi, [
                 'archivo' => new UploadedFile($ruta, 'estudiantes.csv', 'text/csv', null, true),
+                'id_asignatura' => $idAsignatura,
             ]);
         } finally {
             if (file_exists($ruta)) {

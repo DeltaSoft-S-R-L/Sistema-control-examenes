@@ -127,6 +127,9 @@ Route::get('/docente/mis-materias', [
         ->middleware('role:ADMINISTRADOR');
     Route::get('/estudiantes/{estudiante}', [EstudianteController::class, 'show']);
 
+    // La verificación es de solo lectura; importar vuelve a validar al confirmar.
+    Route::post('/estudiantes/importar/verificar', [EstudianteController::class, 'verificarImportacion']);
+
     // El controlador autoriza ADMINISTRADOR o DOCENTE y limita al docente
     // a las materias que tiene asignadas.
     Route::post('/estudiantes/importar', [EstudianteController::class, 'importar']);
