@@ -40,12 +40,14 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
         $primera = $this->importarCsv($csv, $contexto['asignaturaAutorizada']->id_asignatura);
         $primera->assertOk()->assertJson([
             'importados' => 1,
+            'ya_asociados' => 0,
             'errores' => [],
         ]);
 
         $segunda = $this->importarCsv($csv, $contexto['asignaturaAutorizada']->id_asignatura);
         $segunda->assertOk()->assertJson([
-            'importados' => 1,
+            'importados' => 0,
+            'ya_asociados' => 1,
             'errores' => [],
         ]);
 
@@ -115,11 +117,15 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
         $response->assertOk()
             ->assertJsonPath('message', 'Verificación completada. No se guardaron cambios.')
             ->assertJsonPath('materia_destino.codigo', 'MAT-AUT')
+            ->assertJsonPath('resumen.total_registros', 4)
             ->assertJsonPath('resumen.nuevos', 1)
             ->assertJsonPath('resumen.existentes', 1)
+            ->assertJsonPath('resumen.previamente_asociados', 0)
             ->assertJsonPath('resumen.duplicados', 1)
+            ->assertJsonPath('resumen.incorrectos', 1)
             ->assertJsonPath('resumen.con_errores', 2)
             ->assertJsonPath('resumen.importables', 2)
+            ->assertJsonPath('resumen.validos_para_importar', 2)
             ->assertJsonPath('data.0.estado', 'NUEVO')
             ->assertJsonPath('data.1.estado', 'DUPLICADO')
             ->assertJsonPath('data.2.estado', 'EXISTENTE')
@@ -130,6 +136,152 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
         $this->assertSame(0, Usuario::whereIn('username', ['202600703', '202600704'])->count());
         $this->assertSame(0, DB::table('estudiante_asignatura')->where('id_estudiante', $existente->id_estudiante)->count());
         Mail::assertNothingSent();
+    }
+
+    public function test_detecta_duplicados_por_ci_sis_y_correo_en_el_mismo_csv(): void
+    {
+        $contexto = $this->crearContextoDocente();
+        Sanctum::actingAs($contexto['docente']);
+        $csv = implode("\n", [
+            'ci,codigo_universitario,nombre,apellido,correo,estado,carrera,asignaturas',
+            '11827361,202600801,Ana,Rojas,compartido@example.test,ACTIVO,CDOC,MAT-AUT',
+            '11827361,202600802,Luis,Vega,luis@example.test,ACTIVO,CDOC,MAT-AUT',
+            '11827362,202600801,Elena,Paz,elena@example.test,ACTIVO,CDOC,MAT-AUT',
+            '11827363,202600803,Carlos,Ríos,COMPARTIDO@example.test,ACTIVO,CDOC,MAT-AUT',
+        ])."\n";
+
+        $this->importarCsv(
+            $csv,
+            $contexto['asignaturaAutorizada']->id_asignatura,
+            '/api/estudiantes/importar/verificar'
+        )->assertOk()
+            ->assertJsonPath('resumen.total_registros', 4)
+            ->assertJsonPath('resumen.nuevos', 1)
+            ->assertJsonPath('resumen.duplicados', 3)
+            ->assertJsonPath('data.1.estado', 'DUPLICADO')
+            ->assertJsonPath('data.2.estado', 'DUPLICADO')
+            ->assertJsonPath('data.3.estado', 'DUPLICADO');
+
+        $this->assertSame(0, Estudiante::count());
+        $this->assertSame(0, Usuario::whereIn('username', ['202600801', '202600802', '202600803'])->count());
+    }
+
+    public function test_detecta_inconsistencias_de_correo_y_no_sobrescribe_datos_existentes(): void
+    {
+        $contexto = $this->crearContextoDocente();
+        Sanctum::actingAs($contexto['docente']);
+        $existente = Estudiante::create([
+            'ci' => '71827366',
+            'codigo_universitario' => '202600809',
+            'nombre' => 'Rosa',
+            'apellido' => 'Mamani',
+            'id_carrera' => $contexto['carrera']->id_carrera,
+            'correo' => 'rosa.registrada@example.test',
+            'estado' => 'ACTIVO',
+        ]);
+        $csv = implode("\n", [
+            'ci,codigo_universitario,nombre,apellido,correo,estado,carrera,asignaturas',
+            '71827367,202600810,Rosa,Mamani,ROSA.REGISTRADA@example.test,ACTIVO,CDOC,MAT-AUT',
+        ])."\n";
+
+        $this->importarCsv(
+            $csv,
+            $contexto['asignaturaAutorizada']->id_asignatura,
+            '/api/estudiantes/importar/verificar'
+        )->assertOk()
+            ->assertJsonPath('resumen.incorrectos', 1)
+            ->assertJsonPath('resumen.importables', 0)
+            ->assertJsonPath('data.0.estado', 'ERROR');
+
+        $this->importarCsv($csv, $contexto['asignaturaAutorizada']->id_asignatura)
+            ->assertOk()
+            ->assertJsonPath('importados', 0)
+            ->assertJsonPath('errores.0.fila', 2);
+
+        $this->assertSame('71827366', $existente->fresh()->ci);
+        $this->assertSame('202600809', $existente->fresh()->codigo_universitario);
+        $this->assertSame('rosa.registrada@example.test', $existente->fresh()->correo);
+        $this->assertSame(0, Usuario::where('username', '202600810')->count());
+    }
+
+    public function test_contrasta_ci_y_sis_independientemente_con_estudiantes_registrados(): void
+    {
+        $contexto = $this->crearContextoDocente();
+        Sanctum::actingAs($contexto['docente']);
+        Estudiante::create([
+            'ci' => '71827369',
+            'codigo_universitario' => '202600812',
+            'nombre' => 'Pedro',
+            'apellido' => 'Flores',
+            'id_carrera' => $contexto['carrera']->id_carrera,
+            'correo' => 'pedro.flores@example.test',
+            'estado' => 'ACTIVO',
+        ]);
+        $csv = implode("\n", [
+            'ci,codigo_universitario,nombre,apellido,correo,estado,carrera,asignaturas',
+            '71827369,202600813,Pedro,Flores,pedro.otro@example.test,ACTIVO,CDOC,MAT-AUT',
+            '71827370,202600812,Pedro,Flores,pedro.sis@example.test,ACTIVO,CDOC,MAT-AUT',
+            '71827371,202600814,Pedro,Flores,pedro.flores@example.test,ACTIVO,CDOC,MAT-AUT',
+        ])."\n";
+
+        $this->importarCsv(
+            $csv,
+            $contexto['asignaturaAutorizada']->id_asignatura,
+            '/api/estudiantes/importar/verificar'
+        )->assertOk()
+            ->assertJsonPath('resumen.total_registros', 3)
+            ->assertJsonPath('resumen.incorrectos', 3)
+            ->assertJsonPath('resumen.importables', 0)
+            ->assertJsonPath('data.0.estado', 'ERROR')
+            ->assertJsonPath('data.1.estado', 'ERROR')
+            ->assertJsonPath('data.2.estado', 'ERROR');
+
+        $this->assertSame(1, Estudiante::count());
+        $this->assertSame(0, Usuario::whereIn('username', ['202600813', '202600814'])->count());
+    }
+
+    public function test_ya_asociado_no_crea_otra_cuenta_ni_duplica_la_materia(): void
+    {
+        $contexto = $this->crearContextoDocente();
+        Sanctum::actingAs($contexto['docente']);
+        $existente = Estudiante::create([
+            'ci' => '71827368',
+            'codigo_universitario' => '202600811',
+            'nombre' => 'María',
+            'apellido' => 'López',
+            'id_carrera' => $contexto['carrera']->id_carrera,
+            'correo' => 'maria.lopez@example.test',
+            'estado' => 'ACTIVO',
+        ]);
+        DB::table('estudiante_asignatura')->insert([
+            'id_estudiante' => $existente->id_estudiante,
+            'id_asignatura' => $contexto['asignaturaAutorizada']->id_asignatura,
+        ]);
+        $csv = implode("\n", [
+            'ci,codigo_universitario,nombre,apellido,correo,estado,carrera,asignaturas',
+            '71827368,202600811,María,López,maria.lopez@example.test,ACTIVO,CDOC,MAT-AUT',
+        ])."\n";
+
+        $this->importarCsv(
+            $csv,
+            $contexto['asignaturaAutorizada']->id_asignatura,
+            '/api/estudiantes/importar/verificar'
+        )->assertOk()
+            ->assertJsonPath('resumen.existentes', 1)
+            ->assertJsonPath('resumen.previamente_asociados', 1)
+            ->assertJsonPath('resumen.importables', 0)
+            ->assertJsonPath('data.0.estado', 'YA_ASOCIADO');
+
+        $this->importarCsv($csv, $contexto['asignaturaAutorizada']->id_asignatura)
+            ->assertOk()
+            ->assertJsonPath('importados', 0)
+            ->assertJsonPath('ya_asociados', 1);
+
+        $this->assertSame(0, Usuario::where('username', '202600811')->count());
+        $this->assertSame(1, DB::table('estudiante_asignatura')
+            ->where('id_estudiante', $existente->id_estudiante)
+            ->where('id_asignatura', $contexto['asignaturaAutorizada']->id_asignatura)
+            ->count());
     }
 
     public function test_docente_no_puede_verificar_una_materia_que_no_tiene_asignada(): void

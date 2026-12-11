@@ -522,7 +522,8 @@ public function test_importar_csv_dos_veces_no_duplica_cuenta_ni_correo(): void
         );
 
         $segundaRespuesta->assertOk()->assertJson([
-            'importados' => 1,
+            'importados' => 0,
+            'ya_asociados' => 1,
             'errores' => [],
         ]);
 

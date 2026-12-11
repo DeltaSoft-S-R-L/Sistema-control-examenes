@@ -201,6 +201,7 @@ export default function ImportarEstudiantesModal({
                     </div>
 
                     <div>Estudiantes importados: {resultado.importados}</div>
+                    <div>Ya asociados a la materia: {resultado.ya_asociados || 0}</div>
 
                     {resultado.errores?.length > 0 && (
                       <div className="mt-3">
@@ -293,8 +294,11 @@ export default function ImportarEstudiantesModal({
                         </div>
                       )}
                       <div className="mt-2">
-                        Nuevos: {previsualizacion.resumen?.nuevos || 0} · Existentes: {previsualizacion.resumen?.existentes || 0} ·
-                        Duplicados: {previsualizacion.resumen?.duplicados || 0} · Con errores: {previsualizacion.resumen?.con_errores || 0}
+                        Total: {previsualizacion.resumen?.total_registros ?? previsualizacion.resumen?.filas ?? 0} ·
+                        Nuevos: {previsualizacion.resumen?.nuevos || 0} · Existentes en el sistema: {previsualizacion.resumen?.existentes || 0} ·
+                        Ya asociadas a la materia: {previsualizacion.resumen?.previamente_asociados || 0} ·
+                        Duplicados: {previsualizacion.resumen?.duplicados || 0} · Incorrectos: {previsualizacion.resumen?.incorrectos ?? previsualizacion.resumen?.con_errores ?? 0} ·
+                        Válidos para importar: {previsualizacion.resumen?.validos_para_importar ?? previsualizacion.resumen?.importables ?? 0}
                       </div>
                     </div>
                     {previsualizacion.resumen?.importables < 1 && (
@@ -322,7 +326,7 @@ export default function ImportarEstudiantesModal({
                               <td>{[fila.ci, fila.codigo_universitario].filter(Boolean).join(" / ") || "—"}</td>
                               <td>{fila.asignaturas || "—"}</td>
                               <td>
-                                <span className={`badge ${fila.estado === "NUEVO" ? "text-bg-success" : fila.estado === "EXISTENTE" ? "text-bg-primary" : "text-bg-danger"}`}>
+                                <span className={`badge ${fila.estado === "NUEVO" ? "text-bg-success" : fila.estado === "EXISTENTE" ? "text-bg-primary" : fila.estado === "YA_ASOCIADO" ? "text-bg-secondary" : fila.estado === "DUPLICADO" ? "text-bg-warning" : "text-bg-danger"}`}>
                                   {fila.estado}
                                 </span>
                                 {fila.errores?.length > 0 && (

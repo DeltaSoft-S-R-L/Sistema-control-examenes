@@ -35,9 +35,12 @@ class ImportadorEstudiantesCsvService
         $filas = $analisis['filas'];
         $resumen = [
             'filas' => count($filas),
+            'total_registros' => count($filas),
             'nuevos' => 0,
             'existentes' => 0,
+            'previamente_asociados' => 0,
             'duplicados' => 0,
+            'incorrectos' => 0,
             'con_errores' => 0,
             'importables' => 0,
         ];
@@ -50,10 +53,14 @@ class ImportadorEstudiantesCsvService
             } elseif ($estado === 'EXISTENTE') {
                 $resumen['existentes']++;
                 $resumen['importables']++;
+            } elseif ($estado === 'YA_ASOCIADO') {
+                $resumen['existentes']++;
+                $resumen['previamente_asociados']++;
             } elseif ($estado === 'DUPLICADO') {
                 $resumen['duplicados']++;
                 $resumen['con_errores']++;
             } else {
+                $resumen['incorrectos']++;
                 $resumen['con_errores']++;
             }
 
@@ -70,6 +77,7 @@ class ImportadorEstudiantesCsvService
                 'errores' => $fila['errores'],
             ];
         }, $filas);
+        $resumen['validos_para_importar'] = $resumen['importables'];
 
         $materiaDestino = $idAsignaturaDestino
             ? Asignatura::query()->find($idAsignaturaDestino, ['id_asignatura', 'codigo', 'nombre'])
@@ -91,9 +99,15 @@ class ImportadorEstudiantesCsvService
         }
 
         $importados = 0;
+        $yaAsociados = 0;
         $errores = [];
 
         foreach ($analisis['filas'] as $fila) {
+            if ($fila['estado'] === 'YA_ASOCIADO') {
+                $yaAsociados++;
+                continue;
+            }
+
             if (!in_array($fila['estado'], ['NUEVO', 'EXISTENTE'], true)) {
                 $errores[] = [
                     'fila' => $fila['fila'],
@@ -103,13 +117,34 @@ class ImportadorEstudiantesCsvService
             }
 
             try {
-                $usuarioParaActivar = DB::transaction(function () use ($fila) {
-                    /** @var Estudiante|null $existente */
-                    $existente = $fila['estudiante_existente'];
+                $resultadoFila = DB::transaction(function () use ($fila, $usuario, $idAsignaturaDestino) {
                     $datos = $fila['datos'];
+                    $rol = strtoupper($usuario->rol?->nombre ?? '');
+                    if ($rol === 'DOCENTE' && $idAsignaturaDestino !== null
+                        && !DB::table('docente_asignatura')
+                            ->where('id_usuario', $usuario->id_usuario)
+                            ->where('id_asignatura', $idAsignaturaDestino)
+                            ->exists()) {
+                        throw new \RuntimeException('Ya no tienes autorización para importar en la materia seleccionada.');
+                    }
+
+                    $this->bloquearIdentidades($datos);
+                    $coincidencia = $this->buscarEstudiantePorIdentidades($datos, true);
+                    if ($coincidencia['error'] !== null) {
+                        throw new \RuntimeException($coincidencia['error']);
+                    }
+
+                    /** @var Estudiante|null $existente */
+                    $existente = $coincidencia['estudiante'];
+                    if ($existente) {
+                        $inconsistencia = $this->inconsistenciaConExistente($existente, $datos, $fila['carrera']);
+                        if ($inconsistencia !== null) {
+                            throw new \RuntimeException($inconsistencia);
+                        }
+                    }
 
                     if ($existente) {
-                        $estudiante = $existente->fresh();
+                        $estudiante = $existente;
                     } else {
                         $estudiante = Estudiante::create([
                             'ci' => $datos['ci'],
@@ -122,18 +157,40 @@ class ImportadorEstudiantesCsvService
                         ]);
                     }
 
-                    $estudiante->asignaturas()->syncWithoutDetaching(
-                        $fila['asignaturas_importar']->pluck('id_asignatura')->all()
-                    );
+                    $idsImportar = $fila['asignaturas_importar']->pluck('id_asignatura')
+                        ->map(fn ($id) => (int) $id)
+                        ->all();
+                    $idsAsociados = DB::table('estudiante_asignatura')
+                        ->where('id_estudiante', $estudiante->id_estudiante)
+                        ->whereIn('id_asignatura', $idsImportar)
+                        ->pluck('id_asignatura')
+                        ->map(fn ($id) => (int) $id)
+                        ->all();
+                    $idsFaltantes = array_values(array_diff($idsImportar, $idsAsociados));
 
-                    return app(CuentaEstudianteService::class)->crearCuenta($estudiante);
+                    if ($idsFaltantes === []) {
+                        return ['ya_asociado' => true, 'usuario' => null];
+                    }
+
+                    $estudiante->asignaturas()->syncWithoutDetaching($idsFaltantes);
+
+                    $usuarioNuevo = $estudiante->id_usuario === null
+                        ? app(CuentaEstudianteService::class)->crearCuenta($estudiante)
+                        : null;
+
+                    return ['ya_asociado' => false, 'usuario' => $usuarioNuevo];
                 });
+
+                if ($resultadoFila['ya_asociado']) {
+                    $yaAsociados++;
+                    continue;
+                }
 
                 $importados++;
 
-                if ($usuarioParaActivar !== null) {
+                if ($resultadoFila['usuario'] !== null) {
                     try {
-                        Mail::to($usuarioParaActivar->correo)->send(new BienvenidaEstudianteMail($usuarioParaActivar));
+                        Mail::to($resultadoFila['usuario']->correo)->send(new BienvenidaEstudianteMail($resultadoFila['usuario']));
                     } catch (\Throwable $e) {
                         report($e);
                     }
@@ -150,6 +207,7 @@ class ImportadorEstudiantesCsvService
         return [
             'message' => 'Proceso de importación finalizado.',
             'importados' => $importados,
+            'ya_asociados' => $yaAsociados,
             'errores' => $errores,
         ];
     }
@@ -212,7 +270,7 @@ class ImportadorEstudiantesCsvService
         }
 
         $filas = [];
-        $vistos = ['ci' => [], 'sis' => []];
+        $vistos = ['ci' => [], 'sis' => [], 'correo' => []];
         $numeroFila = 1;
 
         while (($valores = fgetcsv($handle, null, $delimitador, '"', '\\')) !== false) {
@@ -315,9 +373,24 @@ class ImportadorEstudiantesCsvService
                 continue;
             }
 
-            $ciNormalizado = strtoupper($datos['ci']);
-            $sisNormalizado = strtoupper($datos['codigo_universitario']);
-            $filaDuplicada = $vistos['ci'][$ciNormalizado] ?? $vistos['sis'][$sisNormalizado] ?? null;
+            $identificadores = [
+                'ci' => $this->normalizarIdentificador($datos['ci']),
+                'sis' => $this->normalizarIdentificador($datos['codigo_universitario']),
+                'correo' => $this->normalizarCorreo($datos['correo']),
+            ];
+            $filaDuplicada = null;
+            foreach ($identificadores as $tipo => $valor) {
+                if ($valor !== '' && isset($vistos[$tipo][$valor])) {
+                    $filaDuplicada = $vistos[$tipo][$valor];
+                    break;
+                }
+            }
+            foreach ($identificadores as $tipo => $valor) {
+                if ($valor !== '' && !isset($vistos[$tipo][$valor])) {
+                    $vistos[$tipo][$valor] = $numeroFila;
+                }
+            }
+
             if ($filaDuplicada !== null) {
                 $filas[] = [
                     'fila' => $numeroFila,
@@ -330,38 +403,40 @@ class ImportadorEstudiantesCsvService
                 ];
                 continue;
             }
-            $vistos['ci'][$ciNormalizado] = $numeroFila;
-            $vistos['sis'][$sisNormalizado] = $numeroFila;
 
-            $porCi = Estudiante::query()->where('ci', $datos['ci'])->first();
-            $porCodigo = Estudiante::query()->where('codigo_universitario', $datos['codigo_universitario'])->first();
-
-            if ($porCi && $porCodigo && $porCi->id_estudiante !== $porCodigo->id_estudiante) {
-                $filas[] = $this->filaError($numeroFila, 'El CI y el código universitario pertenecen a estudiantes diferentes.', $datos);
+            $coincidencia = $this->buscarEstudiantePorIdentidades($datos);
+            if ($coincidencia['error'] !== null) {
+                $filas[] = $this->filaError($numeroFila, $coincidencia['error'], $datos);
                 continue;
             }
 
-            $estudianteExistente = $porCi ?? $porCodigo;
-            if ($estudianteExistente && (
-                $estudianteExistente->ci !== $datos['ci'] ||
-                $estudianteExistente->codigo_universitario !== $datos['codigo_universitario']
-            )) {
-                $filas[] = $this->filaError($numeroFila, 'El CI o el código universitario no coincide con el estudiante registrado.', $datos);
-                continue;
-            }
-
-            if ($estudianteExistente && (int) $estudianteExistente->id_carrera !== (int) $carrera->id_carrera) {
-                $filas[] = $this->filaError($numeroFila, 'La carrera del CSV no coincide con la carrera registrada del estudiante.', $datos);
-                continue;
+            $estudianteExistente = $coincidencia['estudiante'];
+            if ($estudianteExistente) {
+                $inconsistencia = $this->inconsistenciaConExistente($estudianteExistente, $datos, $carrera);
+                if ($inconsistencia !== null) {
+                    $filas[] = $this->filaError($numeroFila, $inconsistencia, $datos);
+                    continue;
+                }
             }
 
             $asignaturasImportar = $rol === 'DOCENTE' && $idAsignaturaDestino !== null
                 ? $asignaturas->where('id_asignatura', $idAsignaturaDestino)->values()
                 : $asignaturas;
+            $idsImportar = $asignaturasImportar->pluck('id_asignatura')->map(fn ($id) => (int) $id)->all();
+            $idsYaAsociados = $estudianteExistente
+                ? DB::table('estudiante_asignatura')
+                    ->where('id_estudiante', $estudianteExistente->id_estudiante)
+                    ->whereIn('id_asignatura', $idsImportar)
+                    ->pluck('id_asignatura')
+                    ->map(fn ($id) => (int) $id)
+                    ->all()
+                : [];
+            $sinCambiosEnMateria = $estudianteExistente
+                && array_diff($idsImportar, $idsYaAsociados) === [];
 
             $filas[] = [
                 'fila' => $numeroFila,
-                'estado' => $estudianteExistente ? 'EXISTENTE' : 'NUEVO',
+                'estado' => $sinCambiosEnMateria ? 'YA_ASOCIADO' : ($estudianteExistente ? 'EXISTENTE' : 'NUEVO'),
                 'datos' => $datos,
                 'errores' => [],
                 'estudiante_existente' => $estudianteExistente,
@@ -373,6 +448,87 @@ class ImportadorEstudiantesCsvService
         fclose($handle);
 
         return ['filas' => $filas];
+    }
+
+    private function buscarEstudiantePorIdentidades(array $datos, bool $bloquear = false): array
+    {
+        $ci = $this->normalizarIdentificador($datos['ci'] ?? '');
+        $sis = $this->normalizarIdentificador($datos['codigo_universitario'] ?? '');
+        $correo = $this->normalizarCorreo($datos['correo'] ?? '');
+
+        $consulta = Estudiante::query()->where(function ($query) use ($ci, $sis, $correo) {
+            $query->whereRaw('UPPER(TRIM(ci)) = ?', [$ci])
+                ->orWhereRaw('UPPER(TRIM(codigo_universitario)) = ?', [$sis])
+                ->orWhereRaw('LOWER(TRIM(correo)) = ?', [$correo]);
+        });
+
+        if ($bloquear) {
+            $consulta->lockForUpdate();
+        }
+
+        $estudiantes = $consulta->get();
+        if ($estudiantes->pluck('id_estudiante')->unique()->count() > 1) {
+            return [
+                'estudiante' => null,
+                'error' => 'El CI, el código SIS o el correo coinciden con estudiantes diferentes en el registro.',
+            ];
+        }
+
+        return ['estudiante' => $estudiantes->first(), 'error' => null];
+    }
+
+    private function inconsistenciaConExistente(Estudiante $estudiante, array $datos, Carrera $carrera): ?string
+    {
+        $campos = [
+            'CI' => $this->normalizarIdentificador($estudiante->ci) === $this->normalizarIdentificador($datos['ci']),
+            'código SIS' => $this->normalizarIdentificador($estudiante->codigo_universitario)
+                === $this->normalizarIdentificador($datos['codigo_universitario']),
+            'correo electrónico' => $this->normalizarCorreo($estudiante->correo) === $this->normalizarCorreo($datos['correo']),
+            'nombre' => $this->normalizarTexto($estudiante->nombre) === $this->normalizarTexto($datos['nombre']),
+            'apellido' => $this->normalizarTexto($estudiante->apellido) === $this->normalizarTexto($datos['apellido']),
+            'estado' => strtoupper(trim((string) $estudiante->estado)) === strtoupper(trim((string) $datos['estado'])),
+            'carrera' => (int) $estudiante->id_carrera === (int) $carrera->id_carrera,
+        ];
+        $inconsistentes = array_keys(array_filter($campos, fn ($coincide) => !$coincide));
+
+        return $inconsistentes === []
+            ? null
+            : 'Los datos no coinciden con el estudiante registrado en: '.implode(', ', $inconsistentes).'. No se modificaron los datos existentes.';
+    }
+
+    private function bloquearIdentidades(array $datos): void
+    {
+        if (DB::getDriverName() !== 'pgsql') {
+            return;
+        }
+
+        $claves = [
+            'estudiante:ci:'.$this->normalizarIdentificador($datos['ci'] ?? ''),
+            'estudiante:sis:'.$this->normalizarIdentificador($datos['codigo_universitario'] ?? ''),
+            'estudiante:correo:'.$this->normalizarCorreo($datos['correo'] ?? ''),
+        ];
+        sort($claves, SORT_STRING);
+
+        foreach ($claves as $clave) {
+            DB::select('SELECT pg_advisory_xact_lock(hashtext(?))', [$clave]);
+        }
+    }
+
+    private function normalizarIdentificador(?string $valor): string
+    {
+        return mb_strtoupper(trim((string) $valor), 'UTF-8');
+    }
+
+    private function normalizarCorreo(?string $valor): string
+    {
+        return mb_strtolower(trim((string) $valor), 'UTF-8');
+    }
+
+    private function normalizarTexto(?string $valor): string
+    {
+        $normalizado = preg_replace('/\s+/u', ' ', trim((string) $valor));
+
+        return mb_strtolower($normalizado ?? '', 'UTF-8');
     }
 
     private function filaError(int $numeroFila, string $mensaje, array $datos = []): array

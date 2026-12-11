@@ -46,6 +46,8 @@ describe('ImportarEstudiantesModal', () => {
 
     expect(await screen.findByText(/Verificación completada/)).toBeInTheDocument();
     expect(screen.getByText('NUEVO')).toBeInTheDocument();
+    expect(screen.getByText(/Total: 1 · Nuevos: 1 · Existentes en el sistema: 0/)).toBeInTheDocument();
+    expect(screen.getByText(/Válidos para importar: 1/)).toBeInTheDocument();
     expect(api.post).toHaveBeenNthCalledWith(1, '/estudiantes/importar/verificar', expect.any(FormData), expect.any(Object));
     const formularioVerificado = api.post.mock.calls[0][1];
     expect(formularioVerificado.get('id_asignatura')).toBe('8');
