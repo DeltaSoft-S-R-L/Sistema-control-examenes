@@ -2,16 +2,14 @@ import React, { useEffect, useState } from "react";
 import api from "../services/api";
 
 export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
-  // Se agrego el campo password requerido por el backend
   const [formData, setFormData] = useState({
     username: "",
     correo: "",
     nombre: "",
     apellido: "",
-    password: "",
     id_rol: "",
     estado: "ACTIVO",
-    enviar_correo: false,
+    password: "",
   });
   const [error, setError] = useState(null);
   const [errorCorreo, setErrorCorreo] = useState("");
@@ -45,12 +43,11 @@ export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
   }, [isOpen]);
 
   const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
+    const { name, value } = e.target;
 
     setFormData((prev) => ({
       ...prev,
-      [name]: type === "checkbox" ? checked : value,
-      ...(name === "enviar_correo" && checked ? { password: "" } : {}),
+      [name]: value,
     }));
   };
 
@@ -61,40 +58,27 @@ export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
 
     const correo = formData.correo.trim();
     const formatoCorreo = /^[^@\s]+@(umss\.edu\.bo|gmail\.com)$/i;
-
     if (!formatoCorreo.test(correo)) {
-      setErrorCorreo(
-        "El correo debe ser institucional de la UMSS (@umss.edu.bo) o un correo de Gmail (@gmail.com).",
-      );
+      setErrorCorreo("El correo debe ser institucional de la UMSS (@umss.edu.bo) o un correo de Gmail (@gmail.com).");
       return;
     }
     setLoading(true);
 
     try {
-      const respuesta = await api.post("/usuarios", formData);
+      const { data } = await api.post("/usuarios", formData);
 
-      if (formData.enviar_correo && !respuesta.data.correo_enviado) {
-        setError(
-          "El usuario fue registrado correctamente, pero no se pudo enviar el correo. No intentes registrarlo nuevamente.",
-        );
-
-        if (onSuccess) onSuccess();
-        return;
-      }
-
-      // Se limpia el formulario incluyendo password
+      // Clear all account fields after the server accepts the creation.
       setFormData({
         username: "",
         correo: "",
         nombre: "",
         apellido: "",
-        password: "",
         id_rol: "",
         estado: "ACTIVO",
-        enviar_correo: false,
+        password: "",
       });
 
-      if (onSuccess) onSuccess();
+      if (onSuccess) onSuccess(data);
       if (onClose) onClose();
     } catch (err) {
       setError(
@@ -154,22 +138,35 @@ export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
                   </label>
                   <input
                     type="email"
-                    className={`form-control bg-light ${
-                      errorCorreo ? "is-invalid" : ""
-                    }`}
+                    className={`form-control bg-light ${errorCorreo ? "is-invalid" : ""}`}
                     name="correo"
                     value={formData.correo}
                     onChange={(e) => {
                       handleChange(e);
                       setErrorCorreo("");
                     }}
+                    maxLength={150}
                     required
                   />
-
-                  {errorCorreo && (
-                    <div className="invalid-feedback">{errorCorreo}</div>
-                  )}
+                  {errorCorreo && <div className="invalid-feedback">{errorCorreo}</div>}
                 </div>
+              </div>
+              <div className="mb-3">
+                <label className="form-label small fw-bold" htmlFor="nuevo-usuario-password">
+                  Contraseña inicial
+                </label>
+                <input
+                  id="nuevo-usuario-password"
+                  type="password"
+                  className="form-control bg-light"
+                  name="password"
+                  value={formData.password}
+                  onChange={handleChange}
+                  minLength={8}
+                  required
+                  autoComplete="new-password"
+                />
+                <div className="form-text">Debe tener al menos 8 caracteres, incluir letras y números.</div>
               </div>
 
               {/* FILA 2: Nombre y Apellido */}
@@ -200,29 +197,8 @@ export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
                 </div>
               </div>
 
-              {/* FILA 3: Contrasena y Rol */}
+              {/* FILA 3: Rol */}
               <div className="row">
-                <div className="col-md-6 mb-3">
-                  <label className="form-label small fw-bold">
-                    Contraseña {!formData.enviar_correo && "*"}
-                  </label>
-
-                  <input
-                    type="password"
-                    className="form-control bg-light"
-                    name="password"
-                    value={formData.password}
-                    onChange={handleChange}
-                    minLength={8}
-                    placeholder={
-                      formData.enviar_correo
-                        ? "El usuario la configurará por correo"
-                        : "Mínimo 8 caracteres"
-                    }
-                    required={!formData.enviar_correo}
-                    disabled={formData.enviar_correo}
-                  />
-                </div>
                 <div className="col-md-6 mb-3">
                   <label className="form-label small fw-bold">Rol</label>
                   <select
@@ -258,24 +234,6 @@ export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
                     <option value="ACTIVO">Activo</option>
                     <option value="REVOCADO">Revocado</option>
                   </select>
-                </div>
-              </div>
-              {/* FILA 5: Enviar correo */}
-              <div className="form-check mb-3">
-                <input
-                  type="checkbox"
-                  className="form-check-input"
-                  id="enviar_correo"
-                  name="enviar_correo"
-                  checked={formData.enviar_correo}
-                  onChange={handleChange}
-                />
-                <label className="form-check-label" htmlFor="enviar_correo">
-                  Enviar enlace para configurar contraseña por correo
-                </label>
-                <div className="form-text">
-                  El usuario recibirá un enlace válido durante 30 minutos para
-                  crear su propia contraseña.
                 </div>
               </div>
             </form>

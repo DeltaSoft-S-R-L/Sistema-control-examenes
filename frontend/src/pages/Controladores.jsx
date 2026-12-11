@@ -4,15 +4,17 @@ import api from '../services/api';
 import { getRol, ROLES } from '../utils/auth';
 import ControladoresExamenModal from '../components/examenes/ControladoresExamenModal';
 
-const FORMULARIO_VACIO = { nombre: '', apellido: '', correo: '', username: '' };
+const FORMULARIO_VACIO = {
+  nombre: '', apellido: '', correo: '', username: '', password: '',
+};
 
-async function cargarTodosLosExamenes() {
+async function cargarTodosLosExamenes(ruta = '/examenes') {
   const examenes = [];
   let pagina = 1;
   let ultimaPagina = 1;
 
   do {
-    const { data } = await api.get('/examenes', { params: { per_page: 100, page: pagina } });
+    const { data } = await api.get(ruta, { params: { per_page: 100, page: pagina } });
     examenes.push(...(data.data || []));
     ultimaPagina = Math.max(1, Number(data.last_page) || pagina);
     pagina += 1;
@@ -46,7 +48,7 @@ export default function Controladores() {
       setError('');
       try {
         if (esAdministrador) {
-          const todosLosExamenes = await cargarTodosLosExamenes();
+          const todosLosExamenes = await cargarTodosLosExamenes('/controladores/examenes');
           if (vigente) setExamenes(todosLosExamenes);
         } else {
           await cargarPersonal();
@@ -75,6 +77,7 @@ export default function Controladores() {
       correo: usuario.correo || '',
       username: usuario.username || '',
       estado: usuario.estado || 'ACTIVO',
+      password: '',
     });
     setMostrarFormulario(true);
     setError('');
@@ -180,8 +183,14 @@ export default function Controladores() {
             <option value="ACTIVO">Activo</option><option value="REVOCADO">Desactivado</option>
           </select>
         </div>}
+        {!editando && <div className="col-12 col-md-6">
+          <label className="form-label" htmlFor="controlador-password">Contraseña inicial</label>
+          <input id="controlador-password" className="form-control" type="password" minLength={8} required autoComplete="new-password" value={formulario.password}
+            onChange={(event) => setFormulario((actual) => ({ ...actual, password: event.target.value }))} />
+          <div className="form-text">Debe tener al menos 8 caracteres, con letras y números.</div>
+        </div>}
       </div>
-      {!editando && <div className="px-3 pb-2 small text-muted">Se enviará un enlace seguro para establecer la contraseña. El rol queda limitado a Control de ingreso.</div>}
+      {!editando && <div className="px-3 pb-2 small text-muted">La contraseña inicial se establece al crear la cuenta. El rol queda limitado a Control de ingreso.</div>}
       <div className="card-footer bg-white d-flex justify-content-end gap-2">
         <button type="button" className="btn btn-outline-secondary" onClick={limpiarFormulario} disabled={guardando}>Cancelar</button>
         <button type="submit" className="btn btn-primary" disabled={guardando}>{guardando ? 'Guardando…' : editando ? 'Guardar cambios' : 'Crear controlador'}</button>

@@ -12,7 +12,6 @@ use App\Models\Rol;
 use App\Models\Usuario;
 use App\Utilities\PasswordHasher;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use Tests\Support\SQLiteSeguroTestCase;
 
@@ -20,8 +19,6 @@ class ControladorPersonalScopeTest extends SQLiteSeguroTestCase
 {
     public function test_docente_crea_solo_cuentas_de_control_y_consulta_su_personal(): void
     {
-        Mail::fake();
-        config(['app.frontend_url' => 'http://localhost:5173']);
         $contexto = $this->crearContexto();
         Sanctum::actingAs($contexto['docente']);
 
@@ -31,9 +28,9 @@ class ControladorPersonalScopeTest extends SQLiteSeguroTestCase
             'correo' => 'carlos.rojas@umss.edu.bo',
             'username' => 'carlos_rojas_control',
             'id_rol' => $contexto['rolAdmin']->id_rol,
-            'password' => 'no-debe-usarse',
+            'password' => 'Clave1234',
         ])->assertCreated()
-            ->assertJsonPath('correo_enviado', true);
+            ->assertJsonPath('message', 'Personal de control creado correctamente.');
 
         $idControlador = $creado->json('usuario.id_usuario');
         $this->assertDatabaseHas('usuario', [
@@ -44,6 +41,8 @@ class ControladorPersonalScopeTest extends SQLiteSeguroTestCase
             'id_docente' => $contexto['docente']->id_usuario,
             'id_controlador' => $idControlador,
         ]);
+        $controladorCreado = Usuario::findOrFail($idControlador);
+        $this->assertTrue(PasswordHasher::verify('Clave1234', $controladorCreado->password_hash));
 
         $this->getJson('/api/controladores')
             ->assertOk()
@@ -83,7 +82,7 @@ class ControladorPersonalScopeTest extends SQLiteSeguroTestCase
         $contexto = $this->crearContexto();
         Sanctum::actingAs($contexto['admin']);
 
-        $this->getJson('/api/examenes?per_page=100')
+        $this->getJson('/api/controladores/examenes?per_page=100')
             ->assertOk()
             ->assertJsonFragment(['id_examen' => $contexto['examen']->id_examen]);
 

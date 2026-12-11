@@ -4,15 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreUsuarioRequest;
+use App\Models\Rol;
 use App\Models\Usuario;
-use App\Mail\BienvenidaUsuarioMail;
-use Illuminate\Support\Facades\Mail;
 use App\Utilities\PasswordHasher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
-use Illuminate\Support\Str;
 
 class UsuarioController extends Controller
 {
@@ -25,6 +23,8 @@ class UsuarioController extends Controller
     public function store(StoreUsuarioRequest $request)
     {
         $data = $request->validated();
+        $rol = Rol::query()->findOrFail($data['id_rol']);
+
         $estado = 'ACTIVO';
         if (isset($data['estado'])) {
             $estado = strtoupper($data['estado']);
@@ -32,72 +32,26 @@ class UsuarioController extends Controller
             $estado = filter_var($data['is_active'], FILTER_VALIDATE_BOOLEAN) ? 'ACTIVO' : 'REVOCADO';
         }
 
-        $usuario = Usuario::create([
-            'nombre'        => $data['nombre'],
-            'apellido'      => $data['apellido'],
-            'correo'        => $data['correo'],
-            'username'      => $data['username'],
-            'password_hash' => PasswordHasher::hash(
-    $request->boolean('enviar_correo')
-        ? bin2hex(random_bytes(32))
-        : $data['password']
-),
-            'id_rol'        => $data['id_rol'],
-            'estado'        => $estado,
-        ]);
+        $usuario = DB::transaction(function () use ($data, $rol, $estado) {
+            $atributos = [
+                'nombre' => $data['nombre'],
+                'apellido' => $data['apellido'],
+                'correo' => $data['correo'],
+                'username' => $data['username'],
+                'password_hash' => PasswordHasher::hash($data['password']),
+                'id_rol' => $rol->id_rol,
+                'estado' => $estado,
+            ];
 
-        // Cargar la relación de rol para incluirla en la respuesta
-        $usuario->load('rol');
-        
-$tokenConfiguracion = null;
-
-if ($request->boolean('enviar_correo')) {
-    // Invalidar cualquier token de configuración anterior.
-    DB::table('password_setup_tokens')
-        ->where('id_usuario', $usuario->id_usuario)
-        ->delete();
-
-    // Generar un token criptográficamente seguro.
-    $tokenConfiguracion = Str::random(64);
-
-    // Guardar solamente su hash, nunca el token original.
-    DB::table('password_setup_tokens')->insert([
-        'id_usuario' => $usuario->id_usuario,
-        'token_hash' => hash('sha256', $tokenConfiguracion),
-        'expires_at' => now()->addMinutes(30),
-        'created_at' => now(),
-        'updated_at' => now(),
-    ]);
-}
-        $correoEnviado = false;
-        $errorCorreo = false;
-
-if ($request->boolean('enviar_correo')) {
-    try {
-        $enlaceConfiguracion = rtrim(
-    config('app.frontend_url'),
-    '/'
-) . '/configurar-contrasena?token=' . urlencode($tokenConfiguracion);
-
-Mail::to($usuario->correo)->send(
-    new BienvenidaUsuarioMail($usuario, $enlaceConfiguracion)
-);
-
-        $correoEnviado = true;
-    } catch (\Throwable $e) {
-        $errorCorreo = true;
-
-        report($e);
-    }
-}
+            $usuario = Usuario::create($atributos);
+            $usuario->load('rol');
+            return $usuario;
+        });
 
         return response()->json([
-    'message' => $errorCorreo
-        ? 'Usuario registrado correctamente, pero no se pudo enviar el correo.'
-        : 'Usuario registrado correctamente.',
-    'usuario' => $usuario,
-    'correo_enviado' => $correoEnviado,
-], 201);
+            'message' => 'Usuario registrado correctamente.',
+            'usuario' => $usuario,
+        ], 201);
     }
 
     /**
@@ -105,6 +59,10 @@ Mail::to($usuario->correo)->send(
      */
     public function index(Request $request)
     {
+        if (strtoupper((string) $request->user()?->rol?->nombre) !== 'ADMINISTRADOR') {
+            return response()->json(['message' => 'Solo un administrador puede consultar usuarios globalmente.'], 403);
+        }
+
         $filtros = $request->validate([
             'id_facultad' => ['sometimes', 'nullable', 'integer', 'exists:facultad,id_facultad'],
             'id_carrera' => ['sometimes', 'nullable', 'integer', 'exists:carrera,id_carrera'],
@@ -183,6 +141,13 @@ Mail::to($usuario->correo)->send(
      */
     public function update(Request $request, Usuario $usuario)
     {
+        $usuario->loadMissing('rol');
+        if (strtoupper((string) $usuario->rol?->nombre) === 'ESTUDIANTE') {
+            return response()->json([
+                'message' => 'Las cuentas estudiantiles se administran desde el módulo de estudiantes y conservan el acceso SIS/CI.',
+            ], 403);
+        }
+
         if ($request->has('estado') && is_string($request->input('estado'))) {
             $request->merge([
                 'estado' => strtoupper(trim($request->input('estado'))),
@@ -197,20 +162,22 @@ Mail::to($usuario->correo)->send(
                 'email',
                 'max:150',
                 'regex:/^[^@\s]+@(umss\.edu\.bo|gmail\.com)$/i',
-                Rule::unique('usuario', 'correo')
+                Rule::unique('usuario', 'correo')->whereNull('deleted_at')
                     ->ignore($usuario->id_usuario, 'id_usuario'),
             ],
             'username' => [
                 'required',
                 'string',
                 'max:50',
-                Rule::unique('usuario', 'username')
+                Rule::unique('usuario', 'username')->whereNull('deleted_at')
                     ->ignore($usuario->id_usuario, 'id_usuario'),
             ],
             'id_rol' => [
                 'required',
                 'integer',
-                Rule::exists('rol', 'id_rol'),
+                Rule::exists('rol', 'id_rol')->where(
+                    fn ($query) => $query->where('nombre', '<>', 'ESTUDIANTE')
+                ),
             ],
             'estado' => [
                 'sometimes',

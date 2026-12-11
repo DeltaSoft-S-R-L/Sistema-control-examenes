@@ -11,8 +11,6 @@ use Illuminate\Support\Facades\DB;
 use Tests\Support\SQLiteSeguroTestCase;
 use App\Models\Facultad;
 use App\Models\Carrera;
-use App\Mail\BienvenidaEstudianteMail;
-use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use App\Models\Asignatura;
 use Illuminate\Http\UploadedFile;
@@ -223,9 +221,8 @@ public function test_no_crea_cuenta_para_estudiante_inactivo(): void
 }
 
 
-public function test_registro_manual_crea_cuenta_y_envia_correo(): void
+public function test_registro_manual_crea_cuenta(): void
 {
-    Mail::fake();
 
     $rolAdministrador = Rol::firstOrCreate(
         ['nombre' => 'ADMINISTRADOR'],
@@ -274,7 +271,6 @@ public function test_registro_manual_crea_cuenta_y_envia_correo(): void
     $response->assertStatus(201)
         ->assertJson([
             'cuenta_creada' => true,
-            'correo_enviado' => true,
         ]);
 
     $estudiante = Estudiante::where(
@@ -301,20 +297,11 @@ public function test_registro_manual_crea_cuenta_y_envia_correo(): void
         $usuario->rol->nombre
     );
 
-    Mail::assertSent(
-        BienvenidaEstudianteMail::class,
-        function ($mail) {
-            return $mail->hasTo('laura.prueba@example.com');
-        }
-    );
-
-    Mail::assertSent(BienvenidaEstudianteMail::class, 1);
 }
 
 
-public function test_importacion_csv_crea_cuenta_y_envia_correo(): void
+public function test_importacion_csv_crea_cuenta(): void
 {
-    Mail::fake();
 
     $rolAdministrador = Rol::firstOrCreate(
         ['nombre' => 'ADMINISTRADOR'],
@@ -419,12 +406,6 @@ public function test_importacion_csv_crea_cuenta_y_envia_correo(): void
                 ->exists()
         );
 
-        Mail::assertSent(
-            BienvenidaEstudianteMail::class,
-            fn ($mail) => $mail->hasTo('pedro.csv@example.com')
-        );
-
-        Mail::assertSent(BienvenidaEstudianteMail::class, 1);
     } finally {
         if (file_exists($rutaTemporal)) {
             unlink($rutaTemporal);
@@ -433,9 +414,8 @@ public function test_importacion_csv_crea_cuenta_y_envia_correo(): void
 }
 
 
-public function test_importar_csv_dos_veces_no_duplica_cuenta_ni_correo(): void
+public function test_importar_csv_dos_veces_no_duplica_cuenta(): void
 {
-    Mail::fake();
 
     $rolAdministrador = Rol::firstOrCreate(
         ['nombre' => 'ADMINISTRADOR'],
@@ -563,15 +543,6 @@ public function test_importar_csv_dos_veces_no_duplica_cuenta_ni_correo(): void
             $estudiante->asignaturas()->count()
         );
 
-        Mail::assertSent(
-            BienvenidaEstudianteMail::class,
-            fn ($mail) => $mail->hasTo(
-                'ana.duplicados@example.com'
-            )
-        );
-
-        // Solo un correo entre ambas importaciones
-        Mail::assertSent(BienvenidaEstudianteMail::class, 1);
     } finally {
         if (file_exists($rutaTemporal)) {
             unlink($rutaTemporal);
@@ -580,10 +551,8 @@ public function test_importar_csv_dos_veces_no_duplica_cuenta_ni_correo(): void
 }
 
 
-public function test_importar_csv_inactivo_no_crea_cuenta_ni_correo(): void
+public function test_importar_csv_inactivo_no_crea_cuenta(): void
 {
-    Mail::fake();
-
     $rolAdministrador = Rol::firstOrCreate(
         ['nombre' => 'ADMINISTRADOR'],
         ['descripcion' => 'Administrador del sistema']
@@ -682,7 +651,6 @@ public function test_importar_csv_inactivo_no_crea_cuenta_ni_correo(): void
                 ->exists()
         );
 
-        Mail::assertNothingSent();
     } finally {
         if (file_exists($rutaTemporal)) {
             unlink($rutaTemporal);
@@ -693,8 +661,6 @@ public function test_importar_csv_inactivo_no_crea_cuenta_ni_correo(): void
 
 public function test_csv_con_correo_invalido_no_crea_estudiante_ni_cuenta(): void
 {
-    Mail::fake();
-
     $rolAdministrador = Rol::firstOrCreate(
         ['nombre' => 'ADMINISTRADOR'],
         ['descripcion' => 'Administrador del sistema']
@@ -756,7 +722,6 @@ public function test_csv_con_correo_invalido_no_crea_estudiante_ni_cuenta(): voi
             )->count()
         );
 
-        Mail::assertNothingSent();
     } finally {
         if (file_exists($rutaTemporal)) {
             unlink($rutaTemporal);

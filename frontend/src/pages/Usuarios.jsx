@@ -275,9 +275,9 @@ export default function Usuarios() {
     }, 4000);
   };
 
-  const handleNuevoExito = () => {
+  const handleNuevoExito = (resultado) => {
     setMostrarNuevoModal(false);
-    setMensaje("Usuario registrado correctamente.");
+    setMensaje(resultado?.message || "Usuario registrado correctamente.");
     setCurrentPage(1);
     setBuscar("");
     setFiltroRol("");

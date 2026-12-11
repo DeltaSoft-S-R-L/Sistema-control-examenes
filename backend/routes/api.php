@@ -17,7 +17,6 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\DocenteAsignaturaController;
 use App\Models\Rol;
 use App\Http\Controllers\Api\NormaController;
-use App\Http\Controllers\Api\PasswordSetupController;
 use App\Http\Controllers\Api\PerfilEstudianteController;
 use App\Http\Controllers\Api\EstudianteFotoController;
 use App\Http\Controllers\Api\ReporteController;
@@ -38,19 +37,6 @@ Route::get('/health', fn () => response()->json([
 
 // Autenticación (público)
 Route::post('/login', [AuthController::class, 'login']);
-
-// Configuración de contraseña mediante enlace de correo (público)
-Route::middleware('throttle:6,1')->group(function () {
-    Route::post('/configurar-contrasena/verificar', [
-        PasswordSetupController::class,
-        'verificar'
-    ]);
-
-    Route::post('/configurar-contrasena', [
-        PasswordSetupController::class,
-        'configurar'
-    ]);
-});
 
 // Las fotos locales se entregan con enlaces temporales firmados; el archivo
 // permanece en almacenamiento privado y no requiere exponerlo como recurso público.
@@ -122,6 +108,7 @@ Route::get('/docente/mis-materias', [
     });
 
     Route::middleware('role:ADMINISTRADOR,DOCENTE')->get('/controladores', [ControladorPersonalController::class, 'index']);
+    Route::middleware('role:ADMINISTRADOR')->get('/controladores/examenes', [ExamenControladorController::class, 'examenesGestionables']);
     Route::middleware('role:DOCENTE')->group(function () {
         Route::post('/docente/controladores', [ControladorPersonalController::class, 'store']);
         Route::patch('/docente/controladores/{id}', [ControladorPersonalController::class, 'update']);
@@ -188,7 +175,7 @@ Route::get('/docente/mis-materias', [
     | Exámenes
     |--------------------------------------------------------------------------
     */
-    Route::middleware('role:DOCENTE,CONTROL_INGRESO,ADMINISTRADOR')->group(function () {
+    Route::middleware('role:DOCENTE,CONTROL_INGRESO')->group(function () {
         Route::get('/examenes', [ExamenController::class, 'index']);
         Route::get('/examenes/{examene}', [ExamenController::class, 'show']);
         Route::get('/examenes/{id}/normas', [NormaController::class, 'index']);
@@ -279,6 +266,7 @@ Route::get('/docente/mis-materias', [
     });
 
     Route::middleware('role:DOCENTE,CONTROL_INGRESO')->group(function () {
+        Route::get('/reportes/general', [ReporteController::class, 'general']);
         Route::get('/reportes/examenes', [ReporteController::class, 'examenes']);
         Route::get('/reportes/examenes/{id}/asistencia', [ReporteController::class, 'asistencia']);
         Route::get('/reportes/examenes/{id}/intentos', [ReporteController::class, 'intentos']);

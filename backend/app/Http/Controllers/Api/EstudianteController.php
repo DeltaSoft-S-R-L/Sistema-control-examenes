@@ -9,8 +9,6 @@ use App\Models\Estudiante;
 use App\Services\QrTokenService;
 use App\Services\CuentaEstudianteService;
 use App\Services\ImportadorEstudiantesCsvService;
-use App\Mail\BienvenidaEstudianteMail;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -24,7 +22,7 @@ private function esAdministrador(Request $request): bool
     return strtoupper($request->user()->rol?->nombre ?? '') === 'ADMINISTRADOR';
 }
 
-public function index(Request $request)
+    public function index(Request $request)
 {
     $usuario = $request->user();
     $rol = strtoupper($usuario->rol?->nombre ?? '');
@@ -40,6 +38,10 @@ public function index(Request $request)
         'asignaturas',
         'foto:id_foto,id_estudiante,estado_validacion',
     ]);
+
+    if ($rol === 'ADMINISTRADOR') {
+        $query->with('usuario:id_usuario,nombre,apellido,correo,username');
+    }
 
     if ($rol === 'DOCENTE') {
         $query->whereExists(function ($subquery) use ($usuario) {
@@ -219,19 +221,6 @@ try {
     ], 422);
 }
 
-$correoEnviado = false;
-
-if ($usuarioNuevo !== null) {
-    try {
-        Mail::to($usuarioNuevo->correo)
-            ->send(new BienvenidaEstudianteMail($usuarioNuevo));
-
-        $correoEnviado = true;
-    } catch (\Throwable $e) {
-        report($e);
-    }
-}
-
 $estudiante->refresh()->load([
     'carrera',
     'asignaturas',
@@ -240,7 +229,6 @@ $estudiante->refresh()->load([
 return response()->json([
     'estudiante' => $estudiante,
     'cuenta_creada' => $usuarioNuevo !== null,
-    'correo_enviado' => $correoEnviado,
 ], 201);
 
     }

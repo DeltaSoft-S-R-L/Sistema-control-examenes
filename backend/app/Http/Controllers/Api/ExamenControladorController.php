@@ -16,6 +16,20 @@ use Illuminate\Validation\Rule;
 
 class ExamenControladorController extends Controller
 {
+    public function examenesGestionables(Request $request): JsonResponse
+    {
+        $perPage = min(max((int) $request->input('per_page', 20), 1), 100);
+
+        $examenes = Examen::query()
+            ->with('asignatura:id_asignatura,nombre')
+            ->select(['id_examen', 'id_asignatura', 'nombre', 'fecha', 'hora_inicio', 'estado'])
+            ->orderByDesc('fecha')
+            ->orderBy('hora_inicio')
+            ->paginate($perPage);
+
+        return response()->json($examenes);
+    }
+
     public function index(Request $request, int $examen): JsonResponse
     {
         $examenActual = $this->examenAutorizado($request, $examen);
@@ -191,13 +205,13 @@ class ExamenControladorController extends Controller
         }
 
         $asignacion = $resultado['asignacion'];
-
+        $asignacion->load([
+            'usuario:id_usuario,nombre,apellido,correo,estado',
+            'asignacionAmbiente.ambiente',
+        ]);
         return response()->json([
             'message' => 'Controlador asignado correctamente.',
-            'asignacion' => $asignacion->load([
-                'usuario:id_usuario,nombre,apellido,correo,estado',
-                'asignacionAmbiente.ambiente',
-            ]),
+            'asignacion' => $asignacion,
         ], 201);
     }
 
@@ -315,13 +329,13 @@ class ExamenControladorController extends Controller
         }
 
         $asignacion = $resultado['asignacion'];
-
+        $asignacion->load([
+            'usuario:id_usuario,nombre,apellido,correo,estado',
+            'asignacionAmbiente.ambiente',
+        ]);
         return response()->json([
             'message' => 'Asignación de controlador actualizada correctamente.',
-            'asignacion' => $asignacion->load([
-                'usuario:id_usuario,nombre,apellido,correo,estado',
-                'asignacionAmbiente.ambiente',
-            ]),
+            'asignacion' => $asignacion,
         ]);
     }
 
@@ -416,4 +430,5 @@ class ExamenControladorController extends Controller
         return str_contains($mensaje, 'controlador_examen')
             && (str_contains($mensaje, 'unique') || str_contains($mensaje, 'duplicate key'));
     }
+
 }

@@ -11,7 +11,6 @@ use App\Models\Usuario;
 use App\Utilities\PasswordHasher;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use Tests\Support\SQLiteSeguroTestCase;
 
@@ -19,7 +18,6 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
 {
     public function test_docente_importa_materia_autorizada_y_reimporta_sin_duplicar(): void
     {
-        Mail::fake();
         $contexto = $this->crearContextoDocente();
         Sanctum::actingAs($contexto['docente']);
 
@@ -84,7 +82,6 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
 
     public function test_verificar_csv_muestra_existentes_nuevos_y_duplicados_sin_escribir(): void
     {
-        Mail::fake();
         $contexto = $this->crearContextoDocente();
         Sanctum::actingAs($contexto['docente']);
 
@@ -135,7 +132,6 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
         $this->assertSame(1, Estudiante::where('id_estudiante', $existente->id_estudiante)->count());
         $this->assertSame(0, Usuario::whereIn('username', ['202600703', '202600704'])->count());
         $this->assertSame(0, DB::table('estudiante_asignatura')->where('id_estudiante', $existente->id_estudiante)->count());
-        Mail::assertNothingSent();
     }
 
     public function test_detecta_duplicados_por_ci_sis_y_correo_en_el_mismo_csv(): void

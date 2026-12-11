@@ -6,11 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\ControladorExamen;
 use App\Models\Rol;
 use App\Models\Usuario;
-use App\Services\ActivacionCuentaService;
 use App\Utilities\PasswordHasher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 class ControladorPersonalController extends Controller
@@ -39,7 +39,7 @@ class ControladorPersonalController extends Controller
         return response()->json(['data' => $query->get()]);
     }
 
-    public function store(Request $request, ActivacionCuentaService $activacion): JsonResponse
+    public function store(Request $request): JsonResponse
     {
         $datos = $request->validate([
             'nombre' => ['required', 'string', 'min:2', 'max:100'],
@@ -47,9 +47,10 @@ class ControladorPersonalController extends Controller
             'correo' => [
                 'required', 'email', 'max:150',
                 'regex:/^[^@\s]+@(umss\.edu\.bo|gmail\.com)$/i',
-                'unique:usuario,correo',
+                Rule::unique('usuario', 'correo')->whereNull('deleted_at'),
             ],
-            'username' => ['required', 'string', 'min:3', 'max:50', 'regex:/^[a-zA-Z0-9_]+$/', 'unique:usuario,username'],
+            'username' => ['required', 'string', 'min:3', 'max:50', 'regex:/^[a-zA-Z0-9_]+$/', Rule::unique('usuario', 'username')->whereNull('deleted_at')],
+            'password' => ['required', 'string', 'min:8', 'regex:/[a-zA-Z]/', 'regex:/[0-9]/'],
         ]);
 
         $rol = Rol::query()->where('nombre', 'CONTROL_INGRESO')->first();
@@ -63,7 +64,7 @@ class ControladorPersonalController extends Controller
                 'apellido' => trim($datos['apellido']),
                 'correo' => trim($datos['correo']),
                 'username' => trim($datos['username']),
-                'password_hash' => PasswordHasher::hash(bin2hex(random_bytes(32))),
+                'password_hash' => PasswordHasher::hash($datos['password']),
                 'id_rol' => $rol->id_rol,
                 'estado' => 'ACTIVO',
             ]);
@@ -77,19 +78,8 @@ class ControladorPersonalController extends Controller
             return $controlador;
         });
 
-        $correoEnviado = false;
-        try {
-            $activacion->enviarEnlace($controlador->load('rol'));
-            $correoEnviado = true;
-        } catch (\Throwable $error) {
-            report($error);
-        }
-
         return response()->json([
-            'message' => $correoEnviado
-                ? 'Personal de control creado. Se envió el enlace para establecer su contraseña.'
-                : 'Personal de control creado, pero no se pudo enviar el enlace de contraseña.',
-            'correo_enviado' => $correoEnviado,
+            'message' => 'Personal de control creado correctamente.',
             'usuario' => $controlador->loadCount('asignacionesControlador'),
         ], 201);
     }
@@ -107,11 +97,11 @@ class ControladorPersonalController extends Controller
             'correo' => [
                 'required', 'email', 'max:150',
                 'regex:/^[^@\s]+@(umss\.edu\.bo|gmail\.com)$/i',
-                Rule::unique('usuario', 'correo')->ignore($controlador->id_usuario, 'id_usuario'),
+                Rule::unique('usuario', 'correo')->whereNull('deleted_at')->ignore($controlador->id_usuario, 'id_usuario'),
             ],
             'username' => [
                 'required', 'string', 'min:3', 'max:50', 'regex:/^[a-zA-Z0-9_]+$/',
-                Rule::unique('usuario', 'username')->ignore($controlador->id_usuario, 'id_usuario'),
+                Rule::unique('usuario', 'username')->whereNull('deleted_at')->ignore($controlador->id_usuario, 'id_usuario'),
             ],
             'estado' => ['required', Rule::in(['ACTIVO', 'REVOCADO'])],
         ]);
@@ -123,6 +113,13 @@ class ControladorPersonalController extends Controller
             'username' => trim($datos['username']),
             'estado' => $datos['estado'],
         ]);
+
+        if ($datos['estado'] === 'REVOCADO') {
+            $controlador->tokens()->delete();
+            if (Schema::hasTable('sessions')) {
+                DB::table('sessions')->where('user_id', $controlador->id_usuario)->delete();
+            }
+        }
 
         return response()->json(['usuario' => $controlador->fresh(['rol'])->loadCount('asignacionesControlador')]);
     }

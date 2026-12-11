@@ -242,7 +242,8 @@ class ExamenController extends Controller
     public function update(
         UpdateExamenRequest $request,
         string $id,
-        ControladorDisponibilidadService $disponibilidad
+        ControladorDisponibilidadService $disponibilidad,
+        EstadoAmbienteService $estados
     )
     {
         $usuario = $request->user();
@@ -274,7 +275,6 @@ class ExamenController extends Controller
                 'id_asignatura' => $examen->id_asignatura,
                 'requiere_foto' => $examen->requiere_foto,
             ];
-
             $fechaNueva = $data['fecha'] ?? $examen->fecha->format('Y-m-d');
             $horaNueva = $data['hora_inicio'] ?? substr((string) $examen->hora_inicio, 0, 5);
             $duracionNueva = (int) ($data['duracion_minutos'] ?? $examen->duracion_minutos);
@@ -431,7 +431,6 @@ class ExamenController extends Controller
             $detalleCambios = $cambios !== []
                 ? implode(', ', $cambios)
                 : 'Actualización de datos generales';
-
             AuditoriaService::registrar(
                 $request->user()?->id_usuario,
                 'MODIFICACION',
@@ -441,7 +440,9 @@ class ExamenController extends Controller
                 "Modificación de examen '{$examen->nombre}' (ID: {$examen->id_examen}). Cambios: [{$detalleCambios}]."
             );
 
-            return ['examen' => $examen->load(['asignatura', 'asignacionesAmbiente.ambiente'])];
+            return [
+                'examen' => $examen->load(['asignatura', 'asignacionesAmbiente.ambiente']),
+            ];
         });
 
         if (isset($resultado['error'])) {
@@ -522,4 +523,5 @@ class ExamenController extends Controller
 
         return response()->json($auditorias);
     }
+
 }

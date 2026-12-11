@@ -421,4 +421,5 @@ class HabilitacionController extends Controller
             'inhabilitado_at'  => $motivoData['inhabilitado_at'],
         ], 200);
     }
+
 }

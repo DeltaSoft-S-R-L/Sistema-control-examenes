@@ -61,7 +61,7 @@ describe('Personal de control de ingreso', () => {
   it('permite al administrador abrir las asignaciones de cualquier examen', async () => {
     localStorage.setItem('usuario', JSON.stringify({ rol: 'ADMINISTRADOR' }));
     mockGet.mockImplementation((url, config) => {
-      if (url === '/examenes' && config?.params?.page === 1) return Promise.resolve({ data: {
+      if (url === '/controladores/examenes' && config?.params?.page === 1) return Promise.resolve({ data: {
         data: [{
           id_examen: 8,
           nombre: 'Parcial general',
@@ -72,7 +72,7 @@ describe('Personal de control de ingreso', () => {
         }],
         last_page: 2,
       } });
-      if (url === '/examenes' && config?.params?.page === 2) return Promise.resolve({ data: {
+      if (url === '/controladores/examenes' && config?.params?.page === 2) return Promise.resolve({ data: {
         data: [{
           id_examen: 9,
           nombre: 'Final general',
@@ -93,7 +93,7 @@ describe('Personal de control de ingreso', () => {
     expect(await screen.findByText('Final general')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Ver / gestionar asignaciones' })[0]);
     expect(await screen.findByRole('heading', { name: 'Controladores del examen' })).toBeInTheDocument();
-    expect(mockGet).toHaveBeenCalledWith('/examenes', { params: { per_page: 100, page: 2 } });
+    expect(mockGet).toHaveBeenCalledWith('/controladores/examenes', { params: { per_page: 100, page: 2 } });
     await waitFor(() => expect(mockGet).toHaveBeenCalledWith('/examenes/8/controladores/candidatos'));
   });
 });

@@ -7,7 +7,6 @@ import api from "./services/api";
 
 // Páginas
 import Login from "./pages/Login";
-import ConfigurarContrasena from "./pages/ConfigurarContrasena";
 import Dashboard from "./pages/Dashboard";
 import DashboardEstudiante from "./pages/DashboardEstudiante";
 import Examenes from "./pages/Examenes";
@@ -70,10 +69,6 @@ function RutasConSesion() {
     <Routes>
         {/* Rutas públicas */}
         <Route path="/login" element={<Login />} />
-        <Route
-          path="/configurar-contrasena"
-          element={<ConfigurarContrasena />}
-        />
 
         {/* Cualquier usuario autenticado */}
         <Route element={<ProtectedRoute />}>

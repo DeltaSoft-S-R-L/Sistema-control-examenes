@@ -2,14 +2,12 @@
 
 namespace App\Services;
 
-use App\Mail\BienvenidaEstudianteMail;
 use App\Models\Asignatura;
 use App\Models\Carrera;
 use App\Models\Estudiante;
 use App\Models\Usuario;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
 
 class ImportadorEstudiantesCsvService
@@ -188,13 +186,8 @@ class ImportadorEstudiantesCsvService
 
                 $importados++;
 
-                if ($resultadoFila['usuario'] !== null) {
-                    try {
-                        Mail::to($resultadoFila['usuario']->correo)->send(new BienvenidaEstudianteMail($resultadoFila['usuario']));
-                    } catch (\Throwable $e) {
-                        report($e);
-                    }
-                }
+                // Student account creation keeps the SIS/CI login flow and
+                // does not send password setup email.
             } catch (\Throwable $e) {
                 report($e);
                 $errores[] = [
