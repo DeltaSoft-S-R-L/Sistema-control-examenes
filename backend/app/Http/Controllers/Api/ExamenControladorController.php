@@ -7,6 +7,7 @@ use App\Models\ControladorExamen;
 use App\Models\Examen;
 use App\Models\Usuario;
 use App\Services\AuditoriaService;
+use App\Services\ControladorDisponibilidadService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Database\QueryException;
@@ -39,7 +40,11 @@ class ExamenControladorController extends Controller
         ]);
     }
 
-    public function candidatos(Request $request, int $examen): JsonResponse
+    public function candidatos(
+        Request $request,
+        int $examen,
+        ControladorDisponibilidadService $disponibilidad
+    ): JsonResponse
     {
         $examenActual = $this->examenAutorizado($request, $examen);
         if ($examenActual instanceof JsonResponse) {
@@ -63,10 +68,33 @@ class ExamenControladorController extends Controller
             ->orderBy('nombre')
             ->get(['id_usuario', 'nombre', 'apellido', 'correo', 'id_rol']);
 
+        $conflictos = $disponibilidad->conflictos(
+            $usuarios->pluck('id_usuario')->map(fn ($id) => (int) $id)->all(),
+            $examenActual->fecha->toDateString(),
+            (string) $examenActual->hora_inicio,
+            (int) $examenActual->duracion_minutos
+        );
+
+        $usuarios = $usuarios->map(function (Usuario $usuario) use ($conflictos) {
+            $conflicto = $conflictos[(int) $usuario->id_usuario] ?? null;
+
+            return array_merge($usuario->toArray(), [
+                'disponible' => $conflicto === null,
+                'conflicto_horario' => $conflicto,
+                'motivo_no_disponible' => $conflicto
+                    ? 'Tiene otra asignación que se superpone con este horario.'
+                    : null,
+            ]);
+        });
+
         return response()->json(['data' => $usuarios]);
     }
 
-    public function store(Request $request, int $examen): JsonResponse
+    public function store(
+        Request $request,
+        int $examen,
+        ControladorDisponibilidadService $disponibilidad
+    ): JsonResponse
     {
         $examenActual = $this->examenAutorizado($request, $examen);
         if ($examenActual instanceof JsonResponse) {
@@ -83,22 +111,59 @@ class ExamenControladorController extends Controller
             ],
         ]);
 
-        if (!$this->esControladorActivo((int) $data['id_usuario'])
-            || !$this->controladorAdministradoPorSolicitante($request, (int) $data['id_usuario'])) {
-            return response()->json([
-                'message' => 'Seleccione un controlador activo bajo su responsabilidad.',
-            ], 422);
-        }
-
-        if ($this->asignacionDuplicada($examenActual, (int) $data['id_usuario'], $data['id_asignacion_ambiente'] ?? null)) {
-            return response()->json(['message' => 'El controlador ya está asignado a este examen.'], 409);
-        }
-
         try {
-            $asignacion = DB::transaction(function () use ($data, $examenActual, $request) {
+            $resultado = DB::transaction(function () use ($data, $examenActual, $request, $disponibilidad) {
+                // El examen serializa la asignación con cambios concurrentes de
+                // horario; la fila del usuario serializa asignaciones entre exámenes.
+                $examenBloqueado = Examen::query()
+                    ->whereKey($examenActual->id_examen)
+                    ->lockForUpdate()
+                    ->first();
+                if (!$examenBloqueado) {
+                    return ['error' => ['message' => 'Examen no encontrado.'], 'status' => 404];
+                }
+
+                $idControlador = (int) $data['id_usuario'];
+                $controladorBloqueado = Usuario::query()
+                    ->whereKey($idControlador)
+                    ->lockForUpdate()
+                    ->first();
+                if (!$controladorBloqueado
+                    || !$this->esControladorActivo($idControlador)
+                    || !$this->controladorAdministradoPorSolicitante($request, $idControlador)) {
+                    return [
+                        'error' => ['message' => 'Seleccione un controlador activo bajo su responsabilidad.'],
+                        'status' => 422,
+                    ];
+                }
+
+                if ($this->asignacionDuplicada(
+                    $examenBloqueado,
+                    $idControlador,
+                    (int) $data['id_asignacion_ambiente']
+                )) {
+                    return ['error' => ['message' => 'El controlador ya está asignado a esta aula del examen.'], 'status' => 409];
+                }
+
+                $conflicto = $disponibilidad->conflictos(
+                    [$idControlador],
+                    $examenBloqueado->fecha->toDateString(),
+                    (string) $examenBloqueado->hora_inicio,
+                    (int) $examenBloqueado->duracion_minutos
+                )[$idControlador] ?? null;
+                if ($conflicto) {
+                    return [
+                        'error' => [
+                            'message' => 'El controlador no está disponible porque ya tiene una asignación en un horario superpuesto.',
+                            'conflicto_horario' => $conflicto,
+                        ],
+                        'status' => 409,
+                    ];
+                }
+
                 $asignacion = ControladorExamen::create([
-                    'id_examen' => $examenActual->id_examen,
-                    'id_usuario' => (int) $data['id_usuario'],
+                    'id_examen' => $examenBloqueado->id_examen,
+                    'id_usuario' => $idControlador,
                     'id_asignacion_ambiente' => (int) $data['id_asignacion_ambiente'],
                 ]);
 
@@ -108,10 +173,10 @@ class ExamenControladorController extends Controller
                     'CONTROLADOR_EXAMEN',
                     $asignacion->id_controlador_examen,
                     'EXITO',
-                    "Controlador {$asignacion->id_usuario} asignado al examen {$examenActual->id_examen}."
+                    "Controlador {$asignacion->id_usuario} asignado al examen {$examenBloqueado->id_examen}."
                 );
 
-                return $asignacion;
+                return ['asignacion' => $asignacion];
             });
         } catch (QueryException $exception) {
             if ($this->esConflictoUnico($exception)) {
@@ -120,6 +185,12 @@ class ExamenControladorController extends Controller
 
             throw $exception;
         }
+
+        if (isset($resultado['error'])) {
+            return response()->json($resultado['error'], $resultado['status']);
+        }
+
+        $asignacion = $resultado['asignacion'];
 
         return response()->json([
             'message' => 'Controlador asignado correctamente.',
@@ -130,7 +201,12 @@ class ExamenControladorController extends Controller
         ], 201);
     }
 
-    public function update(Request $request, int $examen, int $controlador): JsonResponse
+    public function update(
+        Request $request,
+        int $examen,
+        int $controlador,
+        ControladorDisponibilidadService $disponibilidad
+    ): JsonResponse
     {
         $examenActual = $this->examenAutorizado($request, $examen);
         if ($examenActual instanceof JsonResponse) {
@@ -154,23 +230,78 @@ class ExamenControladorController extends Controller
             ],
         ]);
 
-        if (!$this->esControladorActivo((int) $data['id_usuario'])
-            || !$this->controladorAdministradoPorSolicitante($request, (int) $data['id_usuario'])) {
-            return response()->json([
-                'message' => 'Seleccione un controlador activo bajo su responsabilidad.',
-            ], 422);
-        }
-
-        $ambiente = (int) $data['id_asignacion_ambiente'];
-        if ($this->asignacionDuplicada($examenActual, (int) $data['id_usuario'], $ambiente, $asignacion->id_controlador_examen)) {
-            return response()->json(['message' => 'El controlador ya está asignado a este examen.'], 409);
-        }
-
         try {
-            $asignacion->update([
-                'id_usuario' => (int) $data['id_usuario'],
-                'id_asignacion_ambiente' => $ambiente,
-            ]);
+            $resultado = DB::transaction(function () use ($data, $examenActual, $asignacion, $request, $disponibilidad) {
+                $examenBloqueado = Examen::query()
+                    ->whereKey($examenActual->id_examen)
+                    ->lockForUpdate()
+                    ->first();
+                $asignacionBloqueada = ControladorExamen::query()
+                    ->where('id_examen', $examenActual->id_examen)
+                    ->lockForUpdate()
+                    ->find($asignacion->id_controlador_examen);
+                if (!$examenBloqueado || !$asignacionBloqueada) {
+                    return ['error' => ['message' => 'La asignación ya no existe.'], 'status' => 404];
+                }
+
+                $idControlador = (int) $data['id_usuario'];
+                $controladorBloqueado = Usuario::query()
+                    ->whereKey($idControlador)
+                    ->lockForUpdate()
+                    ->first();
+                if (!$controladorBloqueado
+                    || !$this->esControladorActivo($idControlador)
+                    || !$this->controladorAdministradoPorSolicitante($request, $idControlador)) {
+                    return [
+                        'error' => ['message' => 'Seleccione un controlador activo bajo su responsabilidad.'],
+                        'status' => 422,
+                    ];
+                }
+
+                $ambiente = (int) $data['id_asignacion_ambiente'];
+                if ($this->asignacionDuplicada(
+                    $examenBloqueado,
+                    $idControlador,
+                    $ambiente,
+                    $asignacionBloqueada->id_controlador_examen
+                )) {
+                    return ['error' => ['message' => 'El controlador ya está asignado a esta aula del examen.'], 'status' => 409];
+                }
+
+                $conflicto = $disponibilidad->conflictos(
+                    [$idControlador],
+                    $examenBloqueado->fecha->toDateString(),
+                    (string) $examenBloqueado->hora_inicio,
+                    (int) $examenBloqueado->duracion_minutos,
+                    null,
+                    (int) $asignacionBloqueada->id_controlador_examen
+                )[$idControlador] ?? null;
+                if ($conflicto) {
+                    return [
+                        'error' => [
+                            'message' => 'El controlador no está disponible porque ya tiene una asignación en un horario superpuesto.',
+                            'conflicto_horario' => $conflicto,
+                        ],
+                        'status' => 409,
+                    ];
+                }
+
+                $asignacionBloqueada->update([
+                    'id_usuario' => $idControlador,
+                    'id_asignacion_ambiente' => $ambiente,
+                ]);
+
+                AuditoriaService::registrar(
+                    $request->user()->id_usuario,
+                    'MODIFICACION',
+                    'CONTROLADOR_EXAMEN',
+                    $asignacionBloqueada->id_controlador_examen,
+                    'EXITO',
+                    "Asignación de controlador modificada para el examen {$examenBloqueado->id_examen}."
+                );
+
+                return ['asignacion' => $asignacionBloqueada];
+            });
         } catch (QueryException $exception) {
             if ($this->esConflictoUnico($exception)) {
                 return response()->json(['message' => 'El controlador ya está asignado a esta aula del examen.'], 409);
@@ -179,14 +310,11 @@ class ExamenControladorController extends Controller
             throw $exception;
         }
 
-        AuditoriaService::registrar(
-            $request->user()->id_usuario,
-            'MODIFICACION',
-            'CONTROLADOR_EXAMEN',
-            $asignacion->id_controlador_examen,
-            'EXITO',
-            "Asignación de controlador modificada para el examen {$examenActual->id_examen}."
-        );
+        if (isset($resultado['error'])) {
+            return response()->json($resultado['error'], $resultado['status']);
+        }
+
+        $asignacion = $resultado['asignacion'];
 
         return response()->json([
             'message' => 'Asignación de controlador actualizada correctamente.',

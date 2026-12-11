@@ -47,9 +47,19 @@ export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
     () => new Set(asignaciones.map((item) => `${item.id_usuario}:${item.id_asignacion_ambiente || ''}`)),
     [asignaciones],
   );
-  const disponibles = candidatos.filter((usuario) => (
+  const candidatosParaAula = candidatos.filter((usuario) => (
     !idAmbienteNuevo || !paresAsignados.has(`${usuario.id_usuario}:${idAmbienteNuevo}`)
   ));
+  const candidatosDisponibles = candidatosParaAula.filter((usuario) => usuario.disponible !== false);
+  const candidatosNoDisponibles = candidatosParaAula.filter((usuario) => usuario.disponible === false);
+
+  const horarioConflicto = (conflicto) => {
+    if (!conflicto) return '';
+    const fin = conflicto.fecha_fin && conflicto.fecha_fin !== conflicto.fecha
+      ? `${conflicto.fecha_fin} ${conflicto.hora_fin}`
+      : conflicto.hora_fin;
+    return `${conflicto.fecha} ${conflicto.hora_inicio}–${fin}`;
+  };
 
   const agregar = async (event) => {
     event.preventDefault();
@@ -158,15 +168,28 @@ export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
                   className="form-select"
                   value={idUsuarioNuevo}
                   onChange={(event) => setIdUsuarioNuevo(event.target.value)}
-                  disabled={loading || guardando || !idAmbienteNuevo || disponibles.length === 0}
+                  disabled={loading || guardando || !idAmbienteNuevo || candidatosParaAula.length === 0}
                 >
-                  <option value="">{disponibles.length ? 'Seleccione un controlador' : 'Sin personal disponible para esta aula'}</option>
-                  {disponibles.map((usuario) => (
-                    <option key={usuario.id_usuario} value={usuario.id_usuario}>
-                      {usuario.apellido}, {usuario.nombre} · {usuario.correo}
+                  <option value="">{candidatosDisponibles.length ? 'Seleccione un controlador disponible' : 'No hay controladores disponibles'}</option>
+                  {candidatosParaAula.map((usuario) => (
+                    <option
+                      key={usuario.id_usuario}
+                      value={usuario.id_usuario}
+                      disabled={usuario.disponible === false}
+                    >
+                      {usuario.disponible === false ? 'No disponible' : 'Disponible'} · {usuario.apellido}, {usuario.nombre} · {usuario.correo}
+                      {usuario.conflicto_horario ? ` · ${horarioConflicto(usuario.conflicto_horario)}` : ''}
                     </option>
                   ))}
                 </select>
+                {candidatosNoDisponibles.length > 0 && (
+                  <div className="small text-warning-emphasis mt-1" role="status">
+                    {candidatosNoDisponibles.length} controlador(es) no disponible(s):{' '}
+                    {candidatosNoDisponibles.map((usuario) => (
+                      `${usuario.nombre} ${usuario.apellido} (${horarioConflicto(usuario.conflicto_horario)})`
+                    )).join('; ')}.
+                  </div>
+                )}
               </div>
               <div className="col-12 col-md-2 d-grid">
                 <button type="submit" className="btn btn-primary" disabled={!idUsuarioNuevo || !idAmbienteNuevo || guardando}>
@@ -208,7 +231,14 @@ export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
                               onChange={(event) => cambiar(asignacion, event.target.value, asignacionId)}
                             >
                               {opciones.map((usuario) => (
-                                <option key={usuario.id_usuario} value={usuario.id_usuario}>{usuario.apellido}, {usuario.nombre}</option>
+                                <option
+                                  key={usuario.id_usuario}
+                                  value={usuario.id_usuario}
+                                  disabled={usuario.disponible === false
+                                    && Number(usuario.id_usuario) !== Number(asignacion.id_usuario)}
+                                >
+                                  {usuario.disponible === false ? 'No disponible' : 'Disponible'} · {usuario.apellido}, {usuario.nombre}
+                                </option>
                               ))}
                             </select>
                             <small className="text-muted">{nombre}</small>

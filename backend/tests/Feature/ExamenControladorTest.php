@@ -24,6 +24,7 @@ class ExamenControladorTest extends TestCase
 
     private Usuario $docente;
     private Usuario $docenteAjeno;
+    private Usuario $admin;
     private Usuario $controlador;
     private Usuario $controladorAlterno;
     private Usuario $estudiante;
@@ -36,10 +37,12 @@ class ExamenControladorTest extends TestCase
         parent::setUp();
 
         $rolDocente = Rol::firstOrCreate(['nombre' => 'DOCENTE'], ['descripcion' => 'Docente']);
+        $rolAdmin = Rol::firstOrCreate(['nombre' => 'ADMINISTRADOR'], ['descripcion' => 'Administrador']);
         $rolControl = Rol::firstOrCreate(['nombre' => 'CONTROL_INGRESO'], ['descripcion' => 'Control de ingreso']);
         $rolEstudiante = Rol::firstOrCreate(['nombre' => 'ESTUDIANTE'], ['descripcion' => 'Estudiante']);
         $this->docente = $this->crearUsuario('docente', $rolDocente);
         $this->docenteAjeno = $this->crearUsuario('docente-ajeno', $rolDocente);
+        $this->admin = $this->crearUsuario('admin', $rolAdmin);
         $this->controlador = $this->crearUsuario('controlador', $rolControl);
         $this->controladorAlterno = $this->crearUsuario('controlador-alterno', $rolControl);
         $this->estudiante = $this->crearUsuario('estudiante', $rolEstudiante);
@@ -197,7 +200,7 @@ class ExamenControladorTest extends TestCase
         $this->actingAs($this->docente)->postJson($url, [
             'id_usuario' => $this->controlador->id_usuario,
             'id_asignacion_ambiente' => $this->asignacionAmbienteAlterna->id_asignacion_ambiente,
-        ])->assertCreated();
+        ])->assertStatus(409);
         $this->actingAs($this->docente)->postJson($url, [
             'id_usuario' => $this->controladorAlterno->id_usuario,
             'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
@@ -210,8 +213,183 @@ class ExamenControladorTest extends TestCase
         $this->actingAs($this->docente)
             ->getJson($url)
             ->assertOk()
-            ->assertJsonCount(3, 'data')
+            ->assertJsonCount(2, 'data')
             ->assertJsonCount(2, 'ambientes');
+    }
+
+    public function test_rechaza_traslape_parcial_global_y_muestra_solo_el_intervalo(): void
+    {
+        $asignaturaAjena = Asignatura::create([
+            'codigo' => 'T21-OTRA',
+            'nombre' => 'Materia de otro docente',
+        ]);
+        $asignacionDocente = DB::table('docente_asignatura')
+            ->where('id_usuario', $this->docente->id_usuario)
+            ->first();
+        DB::table('carrera_asignatura')->insert([
+            'id_carrera' => $asignacionDocente->id_carrera,
+            'id_asignatura' => $asignaturaAjena->id_asignatura,
+        ]);
+        DB::table('docente_asignatura')->insert([
+            'id_usuario' => $this->docenteAjeno->id_usuario,
+            'id_carrera' => $asignacionDocente->id_carrera,
+            'id_asignatura' => $asignaturaAjena->id_asignatura,
+        ]);
+        $otroExamen = $this->crearExamen(
+            'Examen de otra materia',
+            '08:30:00',
+            90,
+            $asignaturaAjena->id_asignatura
+        );
+        $ambiente = Ambiente::create([
+            'codigo' => 'T21-A3',
+            'nombre' => 'Aula de otra materia',
+            'capacidad' => 20,
+            'estado' => 'DISPONIBLE',
+        ]);
+        $asignacionAmbiente = AsignacionAmbiente::create([
+            'id_examen' => $otroExamen->id_examen,
+            'id_ambiente' => $ambiente->id_ambiente,
+        ]);
+
+        $this->actingAs($this->admin)->postJson(
+            "/api/examenes/{$otroExamen->id_examen}/controladores",
+            [
+                'id_usuario' => $this->controlador->id_usuario,
+                'id_asignacion_ambiente' => $asignacionAmbiente->id_asignacion_ambiente,
+            ]
+        )->assertCreated();
+
+        $candidatos = $this->actingAs($this->docente)->getJson(
+            "/api/examenes/{$this->examen->id_examen}/controladores/candidatos"
+        )->assertOk()->json('data');
+        $candidato = collect($candidatos)->firstWhere('id_usuario', $this->controlador->id_usuario);
+        $this->assertFalse($candidato['disponible']);
+        $this->assertSame('08:30', $candidato['conflicto_horario']['hora_inicio']);
+        $this->assertSame('10:00', $candidato['conflicto_horario']['hora_fin']);
+        $this->assertArrayNotHasKey('id_examen', $candidato['conflicto_horario']);
+
+        $this->actingAs($this->docente)->postJson(
+            "/api/examenes/{$this->examen->id_examen}/controladores",
+            [
+                'id_usuario' => $this->controlador->id_usuario,
+                'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
+            ]
+        )->assertStatus(409)
+            ->assertJsonPath('conflicto_horario.hora_inicio', '08:30')
+            ->assertJsonMissingPath('conflicto_horario.id_examen');
+
+        $this->assertDatabaseMissing('controlador_examen', [
+            'id_examen' => $this->examen->id_examen,
+            'id_usuario' => $this->controlador->id_usuario,
+        ]);
+    }
+
+    public function test_permite_asignaciones_consecutivas_y_bloquea_otra_aula_simultanea(): void
+    {
+        $otroExamen = $this->crearExamen('Examen consecutivo', '10:30:00', 90);
+        $ambiente = Ambiente::create([
+            'codigo' => 'T21-A4',
+            'nombre' => 'Aula consecutiva',
+            'capacidad' => 20,
+            'estado' => 'DISPONIBLE',
+        ]);
+        $asignacionAmbiente = AsignacionAmbiente::create([
+            'id_examen' => $otroExamen->id_examen,
+            'id_ambiente' => $ambiente->id_ambiente,
+        ]);
+
+        $this->actingAs($this->admin)->postJson(
+            "/api/examenes/{$otroExamen->id_examen}/controladores",
+            [
+                'id_usuario' => $this->controlador->id_usuario,
+                'id_asignacion_ambiente' => $asignacionAmbiente->id_asignacion_ambiente,
+            ]
+        )->assertCreated();
+
+        $url = "/api/examenes/{$this->examen->id_examen}/controladores";
+        $this->actingAs($this->docente)->postJson($url, [
+            'id_usuario' => $this->controlador->id_usuario,
+            'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
+        ])->assertCreated();
+
+        $this->actingAs($this->docente)->postJson($url, [
+            'id_usuario' => $this->controlador->id_usuario,
+            'id_asignacion_ambiente' => $this->asignacionAmbienteAlterna->id_asignacion_ambiente,
+        ])->assertStatus(409);
+
+        $this->actingAs($this->docente)->postJson($url, [
+            'id_usuario' => $this->controladorAlterno->id_usuario,
+            'id_asignacion_ambiente' => $this->asignacionAmbienteAlterna->id_asignacion_ambiente,
+        ])->assertCreated();
+    }
+
+    public function test_rechaza_traslape_total_de_horarios(): void
+    {
+        $otroExamen = $this->crearExamen('Examen con horario idéntico', '09:00:00', 90);
+        $ambiente = Ambiente::create([
+            'codigo' => 'T21-A6',
+            'nombre' => 'Aula horario idéntico',
+            'capacidad' => 20,
+            'estado' => 'DISPONIBLE',
+        ]);
+        $asignacionAmbiente = AsignacionAmbiente::create([
+            'id_examen' => $otroExamen->id_examen,
+            'id_ambiente' => $ambiente->id_ambiente,
+        ]);
+        $this->actingAs($this->admin)->postJson(
+            "/api/examenes/{$otroExamen->id_examen}/controladores",
+            [
+                'id_usuario' => $this->controlador->id_usuario,
+                'id_asignacion_ambiente' => $asignacionAmbiente->id_asignacion_ambiente,
+            ]
+        )->assertCreated();
+
+        $this->actingAs($this->docente)->postJson(
+            "/api/examenes/{$this->examen->id_examen}/controladores",
+            [
+                'id_usuario' => $this->controlador->id_usuario,
+                'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
+            ]
+        )->assertStatus(409)
+            ->assertJsonPath('conflicto_horario.hora_inicio', '09:00')
+            ->assertJsonPath('conflicto_horario.hora_fin', '10:30');
+    }
+
+    public function test_cambio_de_horario_revalida_los_controladores_asignados(): void
+    {
+        $url = "/api/examenes/{$this->examen->id_examen}/controladores";
+        $this->actingAs($this->docente)->postJson($url, [
+            'id_usuario' => $this->controlador->id_usuario,
+            'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
+        ])->assertCreated();
+
+        $otroExamen = $this->crearExamen('Examen que genera conflicto', '11:00:00', 90);
+        $ambiente = Ambiente::create([
+            'codigo' => 'T21-A5',
+            'nombre' => 'Aula cambio horario',
+            'capacidad' => 20,
+            'estado' => 'DISPONIBLE',
+        ]);
+        $asignacionAmbiente = AsignacionAmbiente::create([
+            'id_examen' => $otroExamen->id_examen,
+            'id_ambiente' => $ambiente->id_ambiente,
+        ]);
+        $this->actingAs($this->admin)->postJson(
+            "/api/examenes/{$otroExamen->id_examen}/controladores",
+            [
+                'id_usuario' => $this->controlador->id_usuario,
+                'id_asignacion_ambiente' => $asignacionAmbiente->id_asignacion_ambiente,
+            ]
+        )->assertCreated();
+
+        $this->actingAs($this->docente)->patchJson(
+            "/api/examenes/{$this->examen->id_examen}",
+            ['hora_inicio' => '11:30']
+        )->assertStatus(409)
+            ->assertJsonPath('conflicto_horario.hora_inicio', '11:00');
+
+        $this->assertSame('09:00:00', $this->examen->fresh()->hora_inicio);
     }
 
     public function test_rechaza_un_aula_que_no_pertenece_al_examen(): void
@@ -311,6 +489,23 @@ class ExamenControladorTest extends TestCase
             'password_hash' => PasswordHasher::hash('Clave123!'),
             'id_rol' => $rol->id_rol,
             'estado' => 'ACTIVO',
+        ]);
+    }
+
+    private function crearExamen(
+        string $nombre,
+        string $horaInicio,
+        int $duracion,
+        ?int $idAsignatura = null
+    ): Examen
+    {
+        return Examen::create([
+            'id_asignatura' => $idAsignatura ?? $this->examen->id_asignatura,
+            'nombre' => $nombre,
+            'fecha' => $this->examen->fecha->format('Y-m-d'),
+            'hora_inicio' => $horaInicio,
+            'duracion_minutos' => $duracion,
+            'estado' => 'PROGRAMADO',
         ]);
     }
 }

@@ -8,8 +8,10 @@ use App\Http\Requests\UpdateExamenRequest;
 use App\Models\AsignacionAmbiente;
 use App\Models\Auditoria;
 use App\Models\Examen;
+use App\Models\Usuario;
 use App\Services\AuditoriaService;
 use App\Services\ControladorAccesoService;
+use App\Services\ControladorDisponibilidadService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -191,7 +193,11 @@ class ExamenController extends Controller
     // ─────────────────────────────────────────────
     // PUT/PATCH /api/examenes/{id} (Modificar Examen con Auditoría)
     // ─────────────────────────────────────────────
-    public function update(UpdateExamenRequest $request, string $id)
+    public function update(
+        UpdateExamenRequest $request,
+        string $id,
+        ControladorDisponibilidadService $disponibilidad
+    )
     {
         $usuario = $request->user();
         $examen = Examen::findOrFail($id);
@@ -209,73 +215,144 @@ class ExamenController extends Controller
             ], 403);
         }
 
-        // Capturar valores previos para el registro de auditoría
-        $valoresPrevios = [
-            'nombre'           => $examen->nombre,
-            'fecha'            => $examen->fecha ? $examen->fecha->format('Y-m-d') : null,
-            'hora_inicio'      => $examen->hora_inicio,
-            'duracion_minutos' => $examen->duracion_minutos,
-            'estado'           => $examen->estado,
-            'id_asignatura'    => $examen->id_asignatura,
-            'requiere_foto'    => $examen->requiere_foto,
-        ];
+        $resultado = DB::transaction(function () use ($data, $id, $request, $disponibilidad) {
+            // La misma fila de examen se bloquea antes de asignar controladores,
+            // de modo que un cambio de horario no compita con una asignación nueva.
+            $examen = Examen::query()->whereKey($id)->lockForUpdate()->firstOrFail();
+            $valoresPrevios = [
+                'nombre' => $examen->nombre,
+                'fecha' => $examen->fecha?->format('Y-m-d'),
+                'hora_inicio' => $examen->hora_inicio,
+                'duracion_minutos' => $examen->duracion_minutos,
+                'estado' => $examen->estado,
+                'id_asignatura' => $examen->id_asignatura,
+                'requiere_foto' => $examen->requiere_foto,
+            ];
 
-        $actualizarAmbientes = false;
-        $idAmbientes = [];
-        if (array_key_exists('id_ambientes', $data)) {
-            $actualizarAmbientes = true;
-            $idAmbientes = is_array($data['id_ambientes'])
-                ? array_unique(array_filter(array_map('intval', $data['id_ambientes'])))
-                : [];
-            unset($data['id_ambientes']);
-        }
-        if (array_key_exists('id_ambiente', $data)) {
-            if (!$actualizarAmbientes) {
+            $fechaNueva = $data['fecha'] ?? $examen->fecha->format('Y-m-d');
+            $horaNueva = $data['hora_inicio'] ?? substr((string) $examen->hora_inicio, 0, 5);
+            $duracionNueva = (int) ($data['duracion_minutos'] ?? $examen->duracion_minutos);
+            $estadoNuevo = strtoupper((string) ($data['estado'] ?? $examen->estado));
+            $cambiaHorario = $fechaNueva !== $examen->fecha->format('Y-m-d')
+                || $horaNueva !== substr((string) $examen->hora_inicio, 0, 5)
+                || $duracionNueva !== (int) $examen->duracion_minutos;
+
+            $reactivaExamen = strtoupper((string) $examen->estado) === 'CANCELADO'
+                && $estadoNuevo !== 'CANCELADO';
+            if (($cambiaHorario || $reactivaExamen) && $estadoNuevo !== 'CANCELADO') {
+                $asignaciones = DB::table('controlador_examen')
+                    ->where('id_examen', $examen->id_examen)
+                    ->orderBy('id_usuario')
+                    ->lockForUpdate()
+                    ->get(['id_usuario']);
+                $idControladores = $asignaciones->pluck('id_usuario')
+                    ->map(fn ($idUsuario) => (int) $idUsuario)
+                    ->unique()
+                    ->sort()
+                    ->values()
+                    ->all();
+
+                if ($idControladores !== []) {
+                    $usuarios = Usuario::query()
+                        ->whereIn('id_usuario', $idControladores)
+                        ->orderBy('id_usuario')
+                        ->lockForUpdate()
+                        ->get(['id_usuario', 'nombre', 'apellido'])
+                        ->keyBy('id_usuario');
+                    $conflictos = $disponibilidad->conflictos(
+                        $idControladores,
+                        $fechaNueva,
+                        $horaNueva,
+                        $duracionNueva,
+                        (int) $examen->id_examen
+                    );
+
+                    foreach ($idControladores as $idControlador) {
+                        if (!isset($conflictos[$idControlador])) {
+                            continue;
+                        }
+
+                        $nombre = $usuarios->get($idControlador);
+                        $nombre = $nombre
+                            ? trim($nombre->nombre.' '.$nombre->apellido)
+                            : 'Un controlador asignado';
+
+                        return [
+                            'error' => [
+                                'message' => "No se puede cambiar el horario: {$nombre} tiene otra asignación en un intervalo superpuesto.",
+                                'conflicto_horario' => $conflictos[$idControlador],
+                            ],
+                            'status' => 409,
+                        ];
+                    }
+                }
+            }
+
+            $actualizarAmbientes = false;
+            $idAmbientes = [];
+            if (array_key_exists('id_ambientes', $data)) {
                 $actualizarAmbientes = true;
-                $idAmbientes = $data['id_ambiente'] ? [(int) $data['id_ambiente']] : [];
+                $idAmbientes = is_array($data['id_ambientes'])
+                    ? array_unique(array_filter(array_map('intval', $data['id_ambientes'])))
+                    : [];
+                unset($data['id_ambientes']);
             }
-            unset($data['id_ambiente']);
+            if (array_key_exists('id_ambiente', $data)) {
+                if (!$actualizarAmbientes) {
+                    $actualizarAmbientes = true;
+                    $idAmbientes = $data['id_ambiente'] ? [(int) $data['id_ambiente']] : [];
+                }
+                unset($data['id_ambiente']);
+            }
+
+            if ($actualizarAmbientes) {
+                if (empty($idAmbientes)) {
+                    AsignacionAmbiente::where('id_examen', $examen->id_examen)->delete();
+                } else {
+                    AsignacionAmbiente::where('id_examen', $examen->id_examen)
+                        ->whereNotIn('id_ambiente', $idAmbientes)
+                        ->delete();
+                }
+
+                foreach ($idAmbientes as $idAmb) {
+                    AsignacionAmbiente::firstOrCreate([
+                        'id_examen' => $examen->id_examen,
+                        'id_ambiente' => $idAmb,
+                    ]);
+                }
+            }
+
+            $examen->update($data);
+            $examen->refresh();
+
+            $cambios = [];
+            foreach ($data as $campo => $valorNuevo) {
+                $valorPrevio = $valoresPrevios[$campo] ?? null;
+                if ($valorPrevio != $valorNuevo) {
+                    $cambios[] = "{$campo}: '{$valorPrevio}' => '{$valorNuevo}'";
+                }
+            }
+            $detalleCambios = $cambios !== []
+                ? implode(', ', $cambios)
+                : 'Actualización de datos generales';
+
+            AuditoriaService::registrar(
+                $request->user()?->id_usuario,
+                'MODIFICACION',
+                'EXAMEN',
+                $examen->id_examen,
+                'EXITO',
+                "Modificación de examen '{$examen->nombre}' (ID: {$examen->id_examen}). Cambios: [{$detalleCambios}]."
+            );
+
+            return ['examen' => $examen->load(['asignatura', 'asignacionesAmbiente.ambiente'])];
+        });
+
+        if (isset($resultado['error'])) {
+            return response()->json($resultado['error'], $resultado['status']);
         }
 
-        if ($actualizarAmbientes) {
-            if (empty($idAmbientes)) {
-                AsignacionAmbiente::where('id_examen', $examen->id_examen)->delete();
-            } else {
-                AsignacionAmbiente::where('id_examen', $examen->id_examen)
-                    ->whereNotIn('id_ambiente', $idAmbientes)
-                    ->delete();
-            }
-
-            foreach ($idAmbientes as $idAmb) {
-                AsignacionAmbiente::firstOrCreate([
-                    'id_examen'   => $examen->id_examen,
-                    'id_ambiente' => $idAmb,
-                ]);
-            }
-        }
-
-        $examen->update($data);
-        $examen->refresh();
-
-        // ── Detectar cambios para la descripción de auditoría ──
-        $cambios = [];
-        foreach ($data as $campo => $valorNuevo) {
-            $valorPrevio = $valoresPrevios[$campo] ?? null;
-            if ($valorPrevio != $valorNuevo) {
-                $cambios[] = "{$campo}: '{$valorPrevio}' => '{$valorNuevo}'";
-            }
-        }
-        $detalleCambios = !empty($cambios) ? implode(', ', $cambios) : 'Actualización de datos generales';
-
-        // ── Registro de Auditoría: Modificación ──
-        AuditoriaService::registrar(
-            $request->user()?->id_usuario,
-            'MODIFICACION',
-            'EXAMEN',
-            $examen->id_examen,
-            'EXITO',
-            "Modificación de examen '{$examen->nombre}' (ID: {$examen->id_examen}). Cambios: [{$detalleCambios}]."
-        );
+        $examen = $resultado['examen'];
 
         return response()->json([
             'message' => 'Examen actualizado correctamente.',
