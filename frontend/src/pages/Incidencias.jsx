@@ -25,7 +25,7 @@ export default function Incidencias() {
   const [porResolver, setPorResolver] = useState(null);
   const esDocente = tieneRol(ROLES.DOCENTE);
   const esControlIngreso = tieneRol(ROLES.CONTROL_INGRESO);
-  const [form, setForm] = useState({ id_examen: '', id_estudiante: '', id_asignacion_ambiente: '', tipo: '', descripcion: '' });
+  const [form, setForm] = useState({ id_examen: '', id_estudiante: '', id_asignacion_ambiente: '', tipo: '', descripcion: '', autorizado_por: '' });
   const examenActual = examenes.find((examen) => String(examen.id_examen) === form.id_examen);
   const ambientesExamen = examenActual?.asignaciones_ambiente || [];
 
@@ -58,8 +58,9 @@ export default function Incidencias() {
         id_examen: Number(form.id_examen),
         id_asignacion_ambiente: form.id_asignacion_ambiente ? Number(form.id_asignacion_ambiente) : null,
         descripcion: form.descripcion.trim(),
+        autorizado_por: form.autorizado_por.trim() || null,
       });
-      setForm({ id_examen: '', id_estudiante: '', id_asignacion_ambiente: '', tipo: '', descripcion: '' });
+      setForm({ id_examen: '', id_estudiante: '', id_asignacion_ambiente: '', tipo: '', descripcion: '', autorizado_por: '' });
       setMensaje(cambioAmbiente ? 'El ambiente fue actualizado y el cambio quedó registrado.' : 'La incidencia quedó registrada.');
       await cargar();
     } catch (err) {
@@ -76,62 +77,26 @@ export default function Incidencias() {
     {error && <div className="alert alert-danger" role="alert">{error}</div>}{mensaje && <div className="alert alert-success" role="status">{mensaje}</div>}
     <form className="card border-0 shadow-sm mb-4" onSubmit={enviar}><div className="card-header bg-white fw-semibold">Registrar novedad</div><div className="card-body row g-3">
       <div className="col-12 col-md-6"><label className="form-label" htmlFor="inc-examen">Examen *</label><select id="inc-examen" className="form-select" required value={form.id_examen} onChange={(e) => setForm({ ...form, id_examen: e.target.value, id_asignacion_ambiente: '' })}><option value="">Seleccione un examen</option>{examenes.map((e) => <option key={e.id_examen} value={e.id_examen}>{e.nombre} · {e.fecha}</option>)}</select></div>
-      <div className="col-12 col-md-3"><label className="form-label" htmlFor="inc-tipo">Tipo *</label><select id="inc-tipo" className="form-select" required value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })}><option value="">Seleccione</option>{tipos.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+      <div className="col-12 col-md-3"><label className="form-label" htmlFor="inc-tipo">Tipo *</label><select id="inc-tipo" className="form-select" required value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value, autorizado_por: e.target.value === 'INGRESO_CONDICIONAL' ? form.autorizado_por : '' })}><option value="">Seleccione</option>{tipos.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
       {form.tipo === 'CAMBIO_AMBIENTE' && <>
         <div className="col-12 col-md-4"><label className="form-label" htmlFor="inc-estudiante">Estudiante (CI, SIS o ID) *</label><input id="inc-estudiante" className="form-control" type="text" placeholder="Ej. 8787999 o 31121999" required value={form.id_estudiante} onChange={(e) => setForm({ ...form, id_estudiante: e.target.value })} /></div>
         <div className="col-12 col-md-8"><label className="form-label" htmlFor="inc-ambiente">Nuevo ambiente *</label><select id="inc-ambiente" className="form-select" required value={form.id_asignacion_ambiente} onChange={(e) => setForm({ ...form, id_asignacion_ambiente: e.target.value })}><option value="">Seleccione un ambiente del examen</option>{ambientesExamen.map((asignacion) => <option key={asignacion.id_asignacion_ambiente} value={asignacion.id_asignacion_ambiente}>{asignacion.ambiente?.nombre || 'Ambiente'} · {asignacion.ambiente?.codigo || `#${asignacion.id_ambiente}`}</option>)}</select></div>
       </>}
       {form.tipo !== 'CAMBIO_AMBIENTE' && esControlIngreso && <div className="col-12 col-md-6"><label className="form-label" htmlFor="inc-ambiente-control">Ambiente asignado *</label><select id="inc-ambiente-control" className="form-select" required value={form.id_asignacion_ambiente} onChange={(e) => setForm({ ...form, id_asignacion_ambiente: e.target.value })}><option value="">Seleccione un ambiente asignado</option>{ambientesExamen.map((asignacion) => <option key={asignacion.id_asignacion_ambiente} value={asignacion.id_asignacion_ambiente}>{asignacion.ambiente?.nombre || 'Ambiente'} · {asignacion.ambiente?.codigo || `#${asignacion.id_ambiente}`}</option>)}</select></div>}
-      {form.tipo !== 'CAMBIO_AMBIENTE' && <div className="col-12 col-md-3"><label className="form-label" htmlFor="inc-estudiante-opcional">Estudiante (CI, SIS o ID - opcional)</label><input id="inc-estudiante-opcional" className="form-control" type="text" placeholder="Ej. 8787999 o 31121999" value={form.id_estudiante} onChange={(e) => setForm({ ...form, id_estudiante: e.target.value })} /></div>}
-      <div className="col-12"><label className="form-label" htmlFor="inc-descripcion">Motivo y respaldo / autoridad que autorizó *</label><textarea id="inc-descripcion" className="form-control" rows="3" maxLength="2000" required value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} placeholder="Describa lo ocurrido y la autorización recibida, si corresponde." /></div>
+      {form.tipo !== 'CAMBIO_AMBIENTE' && <div className="col-12 col-md-3"><label className="form-label" htmlFor="inc-estudiante-opcional">Estudiante (CI, SIS o ID){form.tipo === 'INGRESO_CONDICIONAL' ? ' *' : ' - opcional'}</label><input id="inc-estudiante-opcional" className="form-control" type="text" placeholder="Ej. 8787999 o 31121999" required={form.tipo === 'INGRESO_CONDICIONAL'} value={form.id_estudiante} onChange={(e) => setForm({ ...form, id_estudiante: e.target.value })} /></div>}
+      {form.tipo === 'INGRESO_CONDICIONAL' && <div className="col-12 col-md-6"><label className="form-label" htmlFor="inc-autorizado-por">Autoridad que autorizó *</label><input id="inc-autorizado-por" className="form-control" maxLength="200" required value={form.autorizado_por} onChange={(e) => setForm({ ...form, autorizado_por: e.target.value })} placeholder="Nombre y cargo de quien autorizó" /></div>}
+      <div className="col-12"><label className="form-label" htmlFor="inc-descripcion">{form.tipo === 'INGRESO_CONDICIONAL' ? 'Motivo de la autorización *' : 'Motivo y respaldo / autoridad que autorizó *'}</label><textarea id="inc-descripcion" className="form-control" rows="3" maxLength="2000" required value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} placeholder="Describa lo ocurrido y la autorización recibida, si corresponde." /></div>
       <div className="col-12 d-flex justify-content-end"><button className="btn btn-primary" disabled={guardando}>{guardando ? 'Guardando…' : 'Registrar incidencia'}</button></div>
     </div></form>
     <section className="card border-0 shadow-sm"><div className="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2"><h3 className="h5 fw-semibold mb-0">Eventos registrados</h3><div className="d-flex gap-2"><select className="form-select form-select-sm" aria-label="Filtrar por examen" value={examenFiltro} onChange={(event) => { setExamenFiltro(event.target.value); setPagina(1); }}><option value="">Todos los exámenes</option>{examenes.map((e) => <option key={e.id_examen} value={e.id_examen}>{e.nombre}</option>)}</select><input className="form-control form-control-sm" aria-label="Buscar incidencias" placeholder="Buscar detalle o estudiante" value={buscar} onChange={(event) => { setBuscar(event.target.value); setPagina(1); }} /></div></div>
-      {esDocente && (
-        <label className="form-check mx-3 my-2">
-          <input className="form-check-input" type="checkbox" checked={pendientes}
-            onChange={(event) => { setPendientes(event.target.checked); setPagina(1); }} />
-          Solo conflictos pendientes
-        </label>
-      )}
-      {porResolver && (
-        <FormularioDecision key={porResolver.id_incidencia} titulo="Resolver conflicto"
-          detalle={porResolver.descripcion} campo="resolucion" etiqueta="Resolución" limite={2000}
-          ruta={`/incidencias/${porResolver.id_incidencia}/resolucion`}
-          onClose={() => setPorResolver(null)}
-          onSaved={() => {
-            setPorResolver(null);
-            setMensaje('La resolución quedó registrada.');
-            cargar();
-          }} />
-      )}
-      <div className="table-responsive"><table className="table table-hover align-middle mb-0"><thead className="table-light"><tr><th>Fecha y hora</th><th>Examen</th><th>Estudiante</th><th>Tipo</th><th>Descripción</th><th>Registrado por</th><th>Resolución</th></tr></thead><tbody>
-        {incidencias.map((i) => (
-          <tr key={i.id_incidencia}>
-            <td>{i.fecha_hora ? new Date(i.fecha_hora).toLocaleString() : '—'}</td>
-            <td>{i.examen?.nombre || `#${i.id_examen}`}</td>
-            <td>{i.estudiante ? `${i.estudiante.apellido || ''} ${i.estudiante.nombre || ''}`.trim() : '—'}</td>
-            <td>{i.tipo}</td><td className="text-break">{i.descripcion}</td><td>{i.usuario?.nombre || '—'}</td>
-            <td className="text-break">
-              {i.resuelto_at ? <>{i.resolucion}<small className="d-block text-muted">{new Date(i.resuelto_at).toLocaleString()}</small></>
-                : esDocente && i.id_estudiante ? (
-                  <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => setPorResolver(i)}>Resolver</button>
-                ) : i.id_estudiante ? 'Pendiente' : '—'}
-            </td>
-          </tr>
-        ))}
-        {!cargando && incidencias.length === 0 && <tr><td colSpan="7" className="text-center text-muted py-4">No hay incidencias para los filtros seleccionados.</td></tr>}
-        {cargando && <tr><td colSpan="7" className="text-center py-4">Cargando…</td></tr>}
+      {esDocente && <label className="form-check mx-3 my-2"><input className="form-check-input" type="checkbox" checked={pendientes} onChange={(event) => { setPendientes(event.target.checked); setPagina(1); }} />Solo conflictos pendientes</label>}
+      {porResolver && <FormularioDecision key={porResolver.id_incidencia} titulo="Resolver conflicto" detalle={porResolver.descripcion} campo="resolucion" etiqueta="Resolución" limite={2000} ruta={`/incidencias/${porResolver.id_incidencia}/resolucion`} onClose={() => setPorResolver(null)} onSaved={() => { setPorResolver(null); setMensaje('La resolución quedó registrada.'); cargar(); }} />}
+      <div className="table-responsive"><table className="table table-hover align-middle mb-0"><thead className="table-light"><tr><th>Fecha y hora</th><th>Examen</th><th>Estudiante</th><th>Tipo</th><th>Descripción</th><th>Autorizado por</th><th>Registrado por</th><th>Resolución</th></tr></thead><tbody>
+        {incidencias.map((i) => <tr key={i.id_incidencia}><td>{i.fecha_hora ? new Date(i.fecha_hora).toLocaleString('es-BO') : '—'}</td><td>{i.examen?.nombre || `#${i.id_examen}`}</td><td>{i.estudiante ? `${i.estudiante.apellido || ''} ${i.estudiante.nombre || ''}`.trim() : '—'}</td><td>{i.tipo}</td><td className="text-break">{i.descripcion}</td><td>{i.autorizado_por || '—'}</td><td>{[i.usuario?.nombre, i.usuario?.apellido].filter(Boolean).join(' ') || '—'}</td><td className="text-break">{i.resuelto_at ? <>{i.resolucion}<small className="d-block text-muted">{new Date(i.resuelto_at).toLocaleString('es-BO')}</small></> : esDocente && i.id_estudiante ? <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => setPorResolver(i)}>Resolver</button> : i.id_estudiante ? 'Pendiente' : '—'}</td></tr>)}
+        {!cargando && incidencias.length === 0 && <tr><td colSpan="8" className="text-center text-muted py-4">No hay incidencias para los filtros seleccionados.</td></tr>}
+        {cargando && <tr><td colSpan="8" className="text-center py-4">Cargando…</td></tr>}
       </tbody></table></div>
-      {ultimaPagina > 1 && (
-        <nav className="card-footer d-flex align-items-center gap-3" aria-label="Páginas de incidencias">
-          <button type="button" className="btn btn-sm btn-outline-secondary" disabled={cargando || pagina <= 1}
-            onClick={() => setPagina(pagina - 1)}>Anterior</button>
-          <span>Página {pagina} de {ultimaPagina}</span>
-          <button type="button" className="btn btn-sm btn-outline-secondary" disabled={cargando || pagina >= ultimaPagina}
-            onClick={() => setPagina(pagina + 1)}>Siguiente</button>
-        </nav>
-      )}
+      {ultimaPagina > 1 && <nav className="card-footer d-flex align-items-center gap-3" aria-label="Páginas de incidencias"><button type="button" className="btn btn-sm btn-outline-secondary" disabled={cargando || pagina <= 1} onClick={() => setPagina(pagina - 1)}>Anterior</button><span>Página {pagina} de {ultimaPagina}</span><button type="button" className="btn btn-sm btn-outline-secondary" disabled={cargando || pagina >= ultimaPagina} onClick={() => setPagina(pagina + 1)}>Siguiente</button></nav>}
     </section>
   </div>;
 }

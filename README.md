@@ -150,14 +150,15 @@ docker compose up -d
 | `GET/POST` | `/api/habilitaciones` | Control de Habilitaciones | Sí |
 | `GET/POST` | `/api/ingresos` | Registro de Ingreso a examen | Sí |
 | `GET/POST` | `/api/incidencias` | Registro de Incidencias | Sí |
+| `GET` | `/api/reportes/general` | Reportes combinables de exámenes, asistencia, ingresos, incidencias y excepciones | Sí |
 
 ---
 
 ## Acceso por rol
 
 - **Administrador:** gestiona usuarios, estudiantes, estructura académica y ambientes. No tiene acceso a exámenes, habilitaciones, control de ingreso, incidencias ni reportes de examen.
-- **Docente:** gestiona sus exámenes y habilitaciones dentro de las materias/carreras asignadas; consulta estudiantes de su ámbito y opera el ingreso, incidencias y reportes.
-- **Control de ingreso:** verifica estudiantes por QR o CI/SIS, registra ingresos e incidencias y consulta reportes. Puede consultar la información del examen necesaria para operar el acceso.
+- **Docente:** gestiona sus exámenes y habilitaciones dentro de las materias/carreras asignadas; consulta estudiantes de su ámbito y opera el ingreso, incidencias y reportes. Los reportes permiten combinar filtros por examen, fecha, estudiante y tipo.
+- **Control de ingreso:** verifica estudiantes por QR o CI/SIS, registra ingresos e incidencias y consulta reportes generales. Las autorizaciones de ingreso condicional guardan estudiante, autoridad que autorizó, operador, fecha y motivo, con auditoría persistente.
 - **Estudiante:** consulta su perfil académico, asignaturas y exámenes; puede ver y descargar su QR personal desde su panel.
 
 ---

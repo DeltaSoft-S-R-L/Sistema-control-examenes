@@ -498,6 +498,7 @@ class VerificacionRbacMatrixTest extends TestCase
             '/api/ingresos',
             '/api/incidencias',
             '/api/reportes/examenes',
+            '/api/reportes/general?categoria=asistencia',
             "/api/reportes/examenes/{$this->examen->id_examen}/asistencia",
             "/api/reportes/examenes/{$this->examen->id_examen}/intentos",
         ] as $path) {

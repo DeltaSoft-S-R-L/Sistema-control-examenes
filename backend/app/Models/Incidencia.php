@@ -10,7 +10,7 @@ class Incidencia extends Model
     protected $primaryKey = 'id_incidencia';
     public $timestamps = false;
 
-    protected $fillable = ['id_estudiante', 'id_examen', 'id_asignacion_ambiente', 'id_usuario', 'tipo', 'descripcion', 'fecha_hora'];
+    protected $fillable = ['id_estudiante', 'id_examen', 'id_asignacion_ambiente', 'id_usuario', 'tipo', 'descripcion', 'autorizado_por', 'fecha_hora'];
     protected $casts = ['fecha_hora' => 'datetime', 'resuelto_at' => 'datetime'];
 
     public function estudiante()

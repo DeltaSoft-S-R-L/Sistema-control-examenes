@@ -254,6 +254,7 @@ class IncidenciaController extends Controller
                 'nullable',
                 'integer',
                 'exists:estudiante,id_estudiante',
+                Rule::requiredIf(fn () => $request->input('tipo') === 'INGRESO_CONDICIONAL'),
             ],
             'id_examen'     => ['required', 'integer', 'exists:examen,id_examen'],
             'id_asignacion_ambiente' => [
@@ -264,6 +265,12 @@ class IncidenciaController extends Controller
             ],
             'tipo'          => ['required', 'string', 'max:50'],
             'descripcion'   => ['required', 'string', 'max:2000'],
+            'autorizado_por' => [
+                'nullable',
+                'string',
+                'max:200',
+                Rule::requiredIf(fn () => $request->input('tipo') === 'INGRESO_CONDICIONAL'),
+            ],
         ], [
             'id_estudiante.exists' => 'El estudiante no existe en el sistema (ingrese un ID, CI o código universitario válido).',
             'id_estudiante.integer' => 'El identificador del estudiante no es válido.',
@@ -304,6 +311,21 @@ class IncidenciaController extends Controller
             $data['fecha_hora'] = now();
             $data['id_asignacion_ambiente'] = $idAsignacion;
             $incidencia = Incidencia::create($data);
+
+            if ($data['tipo'] === 'INGRESO_CONDICIONAL') {
+                AuditService::registrarAtomico(
+                    AccionAuditoria::REGISTRO_AUTORIZACION_EXCEPCIONAL,
+                    'incidencia',
+                    $incidencia->id_incidencia,
+                    [
+                        'id_estudiante' => $data['id_estudiante'],
+                        'id_examen' => $data['id_examen'],
+                        'autorizado_por' => $data['autorizado_por'],
+                        'motivo' => $data['descripcion'],
+                    ],
+                    (int) $request->user()->id_usuario,
+                );
+            }
 
             return $incidencia;
         });
