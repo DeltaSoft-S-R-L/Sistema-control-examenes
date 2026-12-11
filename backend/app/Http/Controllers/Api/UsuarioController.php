@@ -105,6 +105,12 @@ Mail::to($usuario->correo)->send(
      */
     public function index(Request $request)
     {
+        $filtros = $request->validate([
+            'id_facultad' => ['sometimes', 'nullable', 'integer', 'exists:facultad,id_facultad'],
+            'id_carrera' => ['sometimes', 'nullable', 'integer', 'exists:carrera,id_carrera'],
+            'id_asignatura' => ['sometimes', 'nullable', 'integer', 'exists:asignatura,id_asignatura'],
+        ]);
+
         // Las cuentas ESTUDIANTE se administran desde la página de estudiantes.
         $query = Usuario::with('rol')->whereHas('rol', function ($rolQuery) {
             $rolQuery->where('nombre', '<>', 'ESTUDIANTE');
@@ -116,12 +122,36 @@ Mail::to($usuario->correo)->send(
         }
 
         if ($request->filled('buscar')) {
-            $buscar = $request->input('buscar');
-            $query->where(function ($q) use ($buscar) {
-                $q->where('nombre', 'ilike', '%' . $buscar . '%')
-                  ->orWhere('apellido', 'ilike', '%' . $buscar . '%')
-                  ->orWhere('username', 'ilike', '%' . $buscar . '%')
-                  ->orWhere('correo', 'ilike', '%' . $buscar . '%');
+            $buscar = trim($request->input('buscar'));
+            $operador = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($q) use ($buscar, $operador) {
+                $q->where('nombre', $operador, '%' . $buscar . '%')
+                  ->orWhere('apellido', $operador, '%' . $buscar . '%')
+                  ->orWhere('username', $operador, '%' . $buscar . '%')
+                  ->orWhere('correo', $operador, '%' . $buscar . '%');
+            });
+        }
+
+        $aplicaFiltroAcademico = collect($filtros)
+            ->contains(fn ($valor) => $valor !== null && $valor !== '');
+
+        if ($aplicaFiltroAcademico) {
+            $query->whereHas('rol', fn ($rolQuery) => $rolQuery->where('nombre', 'DOCENTE'));
+            $query->whereExists(function ($asignaciones) use ($filtros) {
+                $asignaciones->selectRaw('1')
+                    ->from('docente_asignatura as da')
+                    ->join('carrera as c', 'c.id_carrera', '=', 'da.id_carrera')
+                    ->whereColumn('da.id_usuario', 'usuario.id_usuario');
+
+                if (!empty($filtros['id_facultad'])) {
+                    $asignaciones->where('c.id_facultad', $filtros['id_facultad']);
+                }
+                if (!empty($filtros['id_carrera'])) {
+                    $asignaciones->where('da.id_carrera', $filtros['id_carrera']);
+                }
+                if (!empty($filtros['id_asignatura'])) {
+                    $asignaciones->where('da.id_asignatura', $filtros['id_asignatura']);
+                }
             });
         }
 
