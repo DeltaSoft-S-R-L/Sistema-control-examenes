@@ -60,15 +60,29 @@ describe('Personal de control de ingreso', () => {
 
   it('permite al administrador abrir las asignaciones de cualquier examen', async () => {
     localStorage.setItem('usuario', JSON.stringify({ rol: 'ADMINISTRADOR' }));
-    mockGet.mockImplementation((url) => {
-      if (url === '/examenes') return Promise.resolve({ data: { data: [{
-        id_examen: 8,
-        nombre: 'Parcial general',
-        fecha: '2026-12-15',
-        hora_inicio: '09:00:00',
-        estado: 'PROGRAMADO',
-        asignatura: { nombre: 'Álgebra' },
-      }] } });
+    mockGet.mockImplementation((url, config) => {
+      if (url === '/examenes' && config?.params?.page === 1) return Promise.resolve({ data: {
+        data: [{
+          id_examen: 8,
+          nombre: 'Parcial general',
+          fecha: '2026-12-15',
+          hora_inicio: '09:00:00',
+          estado: 'PROGRAMADO',
+          asignatura: { nombre: 'Álgebra' },
+        }],
+        last_page: 2,
+      } });
+      if (url === '/examenes' && config?.params?.page === 2) return Promise.resolve({ data: {
+        data: [{
+          id_examen: 9,
+          nombre: 'Final general',
+          fecha: '2026-12-20',
+          hora_inicio: '12:00:00',
+          estado: 'PROGRAMADO',
+          asignatura: { nombre: 'Cálculo' },
+        }],
+        last_page: 2,
+      } });
       if (url === '/examenes/8/controladores') return Promise.resolve({ data: { data: [], ambientes: [] } });
       if (url === '/examenes/8/controladores/candidatos') return Promise.resolve({ data: { data: [] } });
       return Promise.resolve({ data: [] });
@@ -76,8 +90,10 @@ describe('Personal de control de ingreso', () => {
     render(<MemoryRouter><Controladores /></MemoryRouter>);
 
     await screen.findByText('Parcial general');
-    fireEvent.click(screen.getByRole('button', { name: 'Ver / gestionar asignaciones' }));
+    expect(await screen.findByText('Final general')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Ver / gestionar asignaciones' })[0]);
     expect(await screen.findByRole('heading', { name: 'Controladores del examen' })).toBeInTheDocument();
+    expect(mockGet).toHaveBeenCalledWith('/examenes', { params: { per_page: 100, page: 2 } });
     await waitFor(() => expect(mockGet).toHaveBeenCalledWith('/examenes/8/controladores/candidatos'));
   });
 });

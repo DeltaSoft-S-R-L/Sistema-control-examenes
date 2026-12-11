@@ -6,6 +6,21 @@ import ControladoresExamenModal from '../components/examenes/ControladoresExamen
 
 const FORMULARIO_VACIO = { nombre: '', apellido: '', correo: '', username: '' };
 
+async function cargarTodosLosExamenes() {
+  const examenes = [];
+  let pagina = 1;
+  let ultimaPagina = 1;
+
+  do {
+    const { data } = await api.get('/examenes', { params: { per_page: 100, page: pagina } });
+    examenes.push(...(data.data || []));
+    ultimaPagina = Math.max(1, Number(data.last_page) || pagina);
+    pagina += 1;
+  } while (pagina <= ultimaPagina);
+
+  return examenes;
+}
+
 export default function Controladores() {
   const esAdministrador = getRol() === ROLES.ADMINISTRADOR;
   const [personal, setPersonal] = useState([]);
@@ -31,8 +46,8 @@ export default function Controladores() {
       setError('');
       try {
         if (esAdministrador) {
-          const { data } = await api.get('/examenes', { params: { per_page: 100 } });
-          if (vigente) setExamenes(data.data || []);
+          const todosLosExamenes = await cargarTodosLosExamenes();
+          if (vigente) setExamenes(todosLosExamenes);
         } else {
           await cargarPersonal();
         }
