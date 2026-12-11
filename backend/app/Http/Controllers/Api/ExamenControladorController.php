@@ -17,7 +17,7 @@ class ExamenControladorController extends Controller
 {
     public function index(Request $request, int $examen): JsonResponse
     {
-        $examenActual = $this->examenDocente($request, $examen);
+        $examenActual = $this->examenAutorizado($request, $examen);
         if ($examenActual instanceof JsonResponse) {
             return $examenActual;
         }
@@ -41,7 +41,7 @@ class ExamenControladorController extends Controller
 
     public function candidatos(Request $request, int $examen): JsonResponse
     {
-        $examenActual = $this->examenDocente($request, $examen);
+        $examenActual = $this->examenAutorizado($request, $examen);
         if ($examenActual instanceof JsonResponse) {
             return $examenActual;
         }
@@ -49,8 +49,17 @@ class ExamenControladorController extends Controller
         $usuarios = Usuario::query()
             ->with('rol:id_rol,nombre')
             ->where('estado', 'ACTIVO')
-            ->whereHas('rol', fn ($query) => $query->where('nombre', 'CONTROL_INGRESO'))
-            ->orderBy('apellido')
+            ->whereHas('rol', fn ($query) => $query->where('nombre', 'CONTROL_INGRESO'));
+
+        if (strtoupper((string) $request->user()?->rol?->nombre) !== 'ADMINISTRADOR') {
+            $usuarios->whereIn('id_usuario', function ($propiedad) use ($request) {
+                $propiedad->select('id_controlador')
+                    ->from('docente_controlador')
+                    ->where('id_docente', $request->user()->id_usuario);
+            });
+        }
+
+        $usuarios = $usuarios->orderBy('apellido')
             ->orderBy('nombre')
             ->get(['id_usuario', 'nombre', 'apellido', 'correo', 'id_rol']);
 
@@ -59,7 +68,7 @@ class ExamenControladorController extends Controller
 
     public function store(Request $request, int $examen): JsonResponse
     {
-        $examenActual = $this->examenDocente($request, $examen);
+        $examenActual = $this->examenAutorizado($request, $examen);
         if ($examenActual instanceof JsonResponse) {
             return $examenActual;
         }
@@ -74,9 +83,10 @@ class ExamenControladorController extends Controller
             ],
         ]);
 
-        if (!$this->esControladorActivo((int) $data['id_usuario'])) {
+        if (!$this->esControladorActivo((int) $data['id_usuario'])
+            || !$this->controladorAdministradoPorSolicitante($request, (int) $data['id_usuario'])) {
             return response()->json([
-                'message' => 'Seleccione un usuario activo con rol de control de ingreso.',
+                'message' => 'Seleccione un controlador activo bajo su responsabilidad.',
             ], 422);
         }
 
@@ -122,7 +132,7 @@ class ExamenControladorController extends Controller
 
     public function update(Request $request, int $examen, int $controlador): JsonResponse
     {
-        $examenActual = $this->examenDocente($request, $examen);
+        $examenActual = $this->examenAutorizado($request, $examen);
         if ($examenActual instanceof JsonResponse) {
             return $examenActual;
         }
@@ -144,9 +154,10 @@ class ExamenControladorController extends Controller
             ],
         ]);
 
-        if (!$this->esControladorActivo((int) $data['id_usuario'])) {
+        if (!$this->esControladorActivo((int) $data['id_usuario'])
+            || !$this->controladorAdministradoPorSolicitante($request, (int) $data['id_usuario'])) {
             return response()->json([
-                'message' => 'Seleccione un usuario activo con rol de control de ingreso.',
+                'message' => 'Seleccione un controlador activo bajo su responsabilidad.',
             ], 422);
         }
 
@@ -188,7 +199,7 @@ class ExamenControladorController extends Controller
 
     public function destroy(Request $request, int $examen, int $controlador): JsonResponse
     {
-        $examenActual = $this->examenDocente($request, $examen);
+        $examenActual = $this->examenAutorizado($request, $examen);
         if ($examenActual instanceof JsonResponse) {
             return $examenActual;
         }
@@ -216,11 +227,15 @@ class ExamenControladorController extends Controller
         return response()->json(['message' => 'Controlador retirado del examen.']);
     }
 
-    private function examenDocente(Request $request, int $idExamen): Examen|JsonResponse
+    private function examenAutorizado(Request $request, int $idExamen): Examen|JsonResponse
     {
         $examen = Examen::find($idExamen);
         if (!$examen) {
             return response()->json(['message' => 'Examen no encontrado.'], 404);
+        }
+
+        if (strtoupper((string) $request->user()?->rol?->nombre) === 'ADMINISTRADOR') {
+            return $examen;
         }
 
         $asignado = DB::table('docente_asignatura')
@@ -233,6 +248,18 @@ class ExamenControladorController extends Controller
         }
 
         return $examen;
+    }
+
+    private function controladorAdministradoPorSolicitante(Request $request, int $idUsuario): bool
+    {
+        if (strtoupper((string) $request->user()?->rol?->nombre) === 'ADMINISTRADOR') {
+            return true;
+        }
+
+        return DB::table('docente_controlador')
+            ->where('id_docente', $request->user()->id_usuario)
+            ->where('id_controlador', $idUsuario)
+            ->exists();
     }
 
     private function esControladorActivo(int $idUsuario): bool

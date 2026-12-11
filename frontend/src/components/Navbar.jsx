@@ -40,6 +40,12 @@ export default function Navbar() {
       roles: [ROLES.ADMINISTRADOR],
     },
     {
+      ruta: '/controladores',
+      nombre: 'Personal de control',
+      icono: 'bi-person-badge',
+      roles: [ROLES.ADMINISTRADOR, ROLES.DOCENTE],
+    },
+    {
       ruta: '/ambientes',
       nombre: 'Ambientes',
       icono: 'bi-building',

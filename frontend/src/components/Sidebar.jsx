@@ -39,6 +39,12 @@ export default function Sidebar() {
       ],
     },
     {
+      to: '/controladores',
+      label: 'Personal de control',
+      icon: 'bi-person-badge',
+      roles: [ROLES.ADMINISTRADOR, ROLES.DOCENTE],
+    },
+    {
       to: '/ambientes',
       label: 'Ambientes',
       icon: 'bi-building',

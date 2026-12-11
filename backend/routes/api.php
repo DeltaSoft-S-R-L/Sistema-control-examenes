@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\PasswordSetupController;
 use App\Http\Controllers\Api\PerfilEstudianteController;
 use App\Http\Controllers\Api\EstudianteFotoController;
 use App\Http\Controllers\Api\ReporteController;
+use App\Http\Controllers\Api\ControladorPersonalController;
 
 /*
 |--------------------------------------------------------------------------
@@ -120,6 +121,13 @@ Route::get('/docente/mis-materias', [
         Route::get('/reportes/docentes', [\App\Http\Controllers\Api\ReporteDocentesController::class, 'index']);
     });
 
+    Route::middleware('role:ADMINISTRADOR,DOCENTE')->get('/controladores', [ControladorPersonalController::class, 'index']);
+    Route::middleware('role:DOCENTE')->group(function () {
+        Route::post('/docente/controladores', [ControladorPersonalController::class, 'store']);
+        Route::patch('/docente/controladores/{id}', [ControladorPersonalController::class, 'update']);
+        Route::delete('/docente/controladores/{id}', [ControladorPersonalController::class, 'destroy']);
+    });
+
     /*
     |--------------------------------------------------------------------------
     | Estudiantes
@@ -180,7 +188,7 @@ Route::get('/docente/mis-materias', [
     | Exámenes
     |--------------------------------------------------------------------------
     */
-    Route::middleware('role:DOCENTE,CONTROL_INGRESO')->group(function () {
+    Route::middleware('role:DOCENTE,CONTROL_INGRESO,ADMINISTRADOR')->group(function () {
         Route::get('/examenes', [ExamenController::class, 'index']);
         Route::get('/examenes/{examene}', [ExamenController::class, 'show']);
         Route::get('/examenes/{id}/normas', [NormaController::class, 'index']);
@@ -189,14 +197,17 @@ Route::get('/docente/mis-materias', [
     Route::get('/examenes/{id}/auditoria', [ExamenController::class, 'auditoria'])
         ->middleware('role:DOCENTE');
 
-    Route::middleware('role:DOCENTE')->group(function () {
-        Route::post('/examenes/{id}/normas', [NormaController::class, 'store']);
-        Route::delete('/examenes/{id}/normas/{id_norma}', [NormaController::class, 'destroy']);
+    Route::middleware('role:DOCENTE,ADMINISTRADOR')->group(function () {
         Route::get('/examenes/{examen}/controladores/candidatos', [ExamenControladorController::class, 'candidatos']);
         Route::get('/examenes/{examen}/controladores', [ExamenControladorController::class, 'index']);
         Route::post('/examenes/{examen}/controladores', [ExamenControladorController::class, 'store']);
         Route::patch('/examenes/{examen}/controladores/{controlador}', [ExamenControladorController::class, 'update']);
         Route::delete('/examenes/{examen}/controladores/{controlador}', [ExamenControladorController::class, 'destroy']);
+    });
+
+    Route::middleware('role:DOCENTE')->group(function () {
+        Route::post('/examenes/{id}/normas', [NormaController::class, 'store']);
+        Route::delete('/examenes/{id}/normas/{id_norma}', [NormaController::class, 'destroy']);
         Route::post('/examenes', [ExamenController::class, 'store']);
         Route::put('/examenes/{examene}', [ExamenController::class, 'update']);
         Route::patch('/examenes/{examene}', [ExamenController::class, 'update']);

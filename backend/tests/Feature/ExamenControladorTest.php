@@ -60,6 +60,10 @@ class ExamenControladorTest extends TestCase
             'id_carrera' => $carrera->id_carrera,
             'id_asignatura' => $asignatura->id_asignatura,
         ]);
+        DB::table('docente_controlador')->insert([
+            ['id_docente' => $this->docente->id_usuario, 'id_controlador' => $this->controlador->id_usuario],
+            ['id_docente' => $this->docente->id_usuario, 'id_controlador' => $this->controladorAlterno->id_usuario],
+        ]);
         $this->examen = Examen::create([
             'id_asignatura' => $asignatura->id_asignatura,
             'nombre' => 'Parcial de prueba',

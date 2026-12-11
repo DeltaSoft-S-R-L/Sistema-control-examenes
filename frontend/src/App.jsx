@@ -20,6 +20,7 @@ import VerificacionMovil from "./pages/VerificacionMovil";
 import Incidencias from "./pages/Incidencias";
 import Reportes from "./pages/Reportes";
 import ReporteDocentes from "./pages/ReporteDocentes";
+import Controladores from "./pages/Controladores";
 
 import { getUsuario, normalizarUsuario, ROLES } from "./utils/auth";
 
@@ -107,6 +108,7 @@ function RutasConSesion() {
               }
             >
               <Route path="/estudiantes" element={<PaginaEstudiantes />} />
+              <Route path="/controladores" element={<Controladores />} />
             </Route>
 
             {/* Gestión académica de exámenes y habilitaciones: solo docente */}
