@@ -6,12 +6,15 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreExamenRequest;
 use App\Http\Requests\UpdateExamenRequest;
 use App\Models\AsignacionAmbiente;
+use App\Models\Ambiente;
 use App\Models\Auditoria;
 use App\Models\Examen;
 use App\Models\Usuario;
 use App\Services\AuditoriaService;
 use App\Services\ControladorAccesoService;
 use App\Services\ControladorDisponibilidadService;
+use App\Services\EstadoAmbienteService;
+use App\Services\TraslapeAmbienteService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -98,7 +101,7 @@ class ExamenController extends Controller
     // ─────────────────────────────────────────────
     // POST /api/examenes (Crear Examen con Auditoría)
     // ─────────────────────────────────────────────
-    public function store(StoreExamenRequest $request)
+    public function store(StoreExamenRequest $request, EstadoAmbienteService $estados)
     {
         $usuario = $request->user();
         $data = $request->validated();
@@ -109,13 +112,46 @@ class ExamenController extends Controller
             ], 403);
         }
 
-        $examen = DB::transaction(function () use ($data, $request) {
+        $resultado = DB::transaction(function () use ($data, $request) {
             $idAmbientes = [];
             if (!empty($data['id_ambientes']) && is_array($data['id_ambientes'])) {
-                $idAmbientes = array_unique(array_filter(array_map('intval', $data['id_ambientes'])));
+                $idAmbientes = array_values(array_unique(array_filter(array_map('intval', $data['id_ambientes']))));
             } elseif (!empty($data['id_ambiente'])) {
                 $idAmbientes = [(int) $data['id_ambiente']];
             }
+
+            sort($idAmbientes, SORT_NUMERIC);
+            $ambientesBloqueados = Ambiente::query()
+                ->whereIn('id_ambiente', $idAmbientes)
+                ->orderBy('id_ambiente')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id_ambiente');
+
+            foreach ($idAmbientes as $idAmbiente) {
+                $ambiente = $ambientesBloqueados->get($idAmbiente);
+                if (!$ambiente || strtoupper((string) $ambiente->estado_administrativo) !== 'DISPONIBLE') {
+                    return [
+                        'error' => 'El ambiente seleccionado está deshabilitado por mantenimiento.',
+                        'status' => 422,
+                        'campo' => 'id_ambiente',
+                    ];
+                }
+
+                if (TraslapeAmbienteService::existeConflicto(
+                    (int) $idAmbiente,
+                    $data['fecha'],
+                    $data['hora_inicio'],
+                    (int) $data['duracion_minutos']
+                )) {
+                    return [
+                        'error' => 'El ambiente seleccionado ya está ocupado por otro examen en ese horario.',
+                        'status' => 422,
+                        'campo' => 'id_ambiente',
+                    ];
+                }
+            }
+
             unset($data['id_ambiente'], $data['id_ambientes']);
 
             $examen = Examen::create($data);
@@ -140,8 +176,18 @@ class ExamenController extends Controller
                 "Creación de examen '{$examen->nombre}' (Fecha: {$examen->fecha->format('Y-m-d')}, Hora: {$examen->hora_inicio}, Duración: {$examen->duracion_minutos}m, Estado: {$examen->estado}, Foto requerida: ".(!empty($examen->requiere_foto) ? 'Sí' : 'No').", Ambiente: {$ambienteInfo})."
             );
 
-            return $examenCargado;
+            return ['examen' => $examenCargado];
         });
+
+        if (isset($resultado['error'])) {
+            return response()->json([
+                'message' => $resultado['error'],
+                'errors' => [$resultado['campo'] => [$resultado['error']]],
+            ], $resultado['status']);
+        }
+
+        $examen = $resultado['examen'];
+        $estados->actualizarEstados();
 
         return response()->json([
             'message' => 'Examen creado correctamente.',
@@ -237,9 +283,11 @@ class ExamenController extends Controller
                 || $horaNueva !== substr((string) $examen->hora_inicio, 0, 5)
                 || $duracionNueva !== (int) $examen->duracion_minutos;
 
-            $reactivaExamen = strtoupper((string) $examen->estado) === 'CANCELADO'
-                && $estadoNuevo !== 'CANCELADO';
-            if (($cambiaHorario || $reactivaExamen) && $estadoNuevo !== 'CANCELADO') {
+            $estadoAnterior = strtoupper((string) $examen->estado);
+            $reactivaExamen = in_array($estadoAnterior, ['CANCELADO', 'FINALIZADO'], true)
+                && in_array($estadoNuevo, ['PROGRAMADO', 'EN_CURSO'], true);
+            $estadoActivo = in_array($estadoNuevo, ['PROGRAMADO', 'EN_CURSO'], true);
+            if (($cambiaHorario || $reactivaExamen) && $estadoActivo) {
                 $asignaciones = DB::table('controlador_examen')
                     ->where('id_examen', $examen->id_examen)
                     ->orderBy('id_usuario')
@@ -305,6 +353,54 @@ class ExamenController extends Controller
                 unset($data['id_ambiente']);
             }
 
+            $idAmbientesProgramados = $actualizarAmbientes
+                ? $idAmbientes
+                : AsignacionAmbiente::query()
+                    ->where('id_examen', $examen->id_examen)
+                    ->pluck('id_ambiente')
+                    ->map(fn ($idAmbiente) => (int) $idAmbiente)
+                    ->all();
+            $idAmbientesProgramados = array_values(array_unique(array_map('intval', $idAmbientesProgramados)));
+            sort($idAmbientesProgramados, SORT_NUMERIC);
+
+            if ($idAmbientesProgramados !== [] && ($actualizarAmbientes || $cambiaHorario || $reactivaExamen)) {
+                $ambientesBloqueados = Ambiente::query()
+                    ->whereIn('id_ambiente', $idAmbientesProgramados)
+                    ->orderBy('id_ambiente')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id_ambiente');
+
+                if ($estadoActivo) {
+                    foreach ($idAmbientesProgramados as $idAmbiente) {
+                        $ambiente = $ambientesBloqueados->get($idAmbiente);
+                        if (!$ambiente || strtoupper((string) $ambiente->estado_administrativo) !== 'DISPONIBLE') {
+                            $mensaje = 'El ambiente seleccionado está deshabilitado por mantenimiento.';
+
+                            return [
+                                'error' => ['message' => $mensaje, 'errors' => ['id_ambiente' => [$mensaje]]],
+                                'status' => 422,
+                            ];
+                        }
+
+                        if (TraslapeAmbienteService::existeConflicto(
+                            (int) $idAmbiente,
+                            $fechaNueva,
+                            $horaNueva,
+                            $duracionNueva,
+                            (int) $examen->id_examen
+                        )) {
+                            $mensaje = 'El ambiente seleccionado ya está ocupado por otro examen en ese horario.';
+
+                            return [
+                                'error' => ['message' => $mensaje, 'errors' => ['id_ambiente' => [$mensaje]]],
+                                'status' => 422,
+                            ];
+                        }
+                    }
+                }
+            }
+
             if ($actualizarAmbientes) {
                 if (empty($idAmbientes)) {
                     AsignacionAmbiente::where('id_examen', $examen->id_examen)->delete();
@@ -353,6 +449,7 @@ class ExamenController extends Controller
         }
 
         $examen = $resultado['examen'];
+        $estados->actualizarEstados();
 
         return response()->json([
             'message' => 'Examen actualizado correctamente.',
@@ -363,7 +460,7 @@ class ExamenController extends Controller
     // ─────────────────────────────────────────────
     // DELETE /api/examenes/{id} (Eliminar Examen con Auditoría)
     // ─────────────────────────────────────────────
-    public function destroy(Request $request, string $id)
+    public function destroy(Request $request, string $id, EstadoAmbienteService $estados)
     {
         $usuario = $request->user();
         $examen = Examen::findOrFail($id);
@@ -396,6 +493,7 @@ class ExamenController extends Controller
 
         // Baja lógica: las asignaciones e ingresos se conservan como historial.
         $examen->delete();
+        $estados->actualizarEstados();
 
         // ── Registro de Auditoría: Eliminación exitosa ──
         AuditoriaService::registrar(

@@ -16,6 +16,7 @@ class Ambiente extends Model
         'ubicacion',
         'capacidad',
         'estado',
+        'estado_administrativo',
     ];
 
     protected $appends = [

@@ -109,6 +109,18 @@ class StoreExamenRequest extends FormRequest
             }
 
             foreach ($ambientes as $idAmbiente) {
+                if (!TraslapeAmbienteService::estaAdministrativamenteDisponible((int) $idAmbiente)) {
+                    $validator->errors()->add(
+                        'id_ambientes',
+                        'El ambiente seleccionado está deshabilitado por mantenimiento.'
+                    );
+                    $validator->errors()->add(
+                        'id_ambiente',
+                        'El ambiente seleccionado está deshabilitado por mantenimiento.'
+                    );
+                    break;
+                }
+
                 $hayConflicto = TraslapeAmbienteService::existeConflicto(
                     (int) $idAmbiente,
                     $data['fecha'],

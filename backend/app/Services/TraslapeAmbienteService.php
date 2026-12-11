@@ -3,10 +3,19 @@
 namespace App\Services;
 
 use App\Models\Examen;
+use App\Models\Ambiente;
 use Carbon\Carbon;
 
 class TraslapeAmbienteService
 {
+    public static function estaAdministrativamenteDisponible(int $idAmbiente): bool
+    {
+        return Ambiente::query()
+            ->whereKey($idAmbiente)
+            ->whereRaw('UPPER(estado_administrativo) = ?', ['DISPONIBLE'])
+            ->exists();
+    }
+
     public static function existeConflicto(
         int $idAmbiente,
         string $fecha,
@@ -23,6 +32,7 @@ class TraslapeAmbienteService
             ->whereHas('asignacionesAmbiente', function ($query) use ($idAmbiente) {
                 $query->where('id_ambiente', $idAmbiente);
             })
+            ->whereRaw('UPPER(estado) NOT IN (?, ?)', ['CANCELADO', 'FINALIZADO'])
             ->when($excluirExamenId !== null, function ($query) use ($excluirExamenId) {
                 $query->where('id_examen', '!=', $excluirExamenId);
             })

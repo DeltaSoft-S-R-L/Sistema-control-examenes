@@ -212,12 +212,14 @@ export default function NuevoExamenModal({ isOpen, onClose, onSuccess }) {
                     ) : (
                       ambientes.map((amb) => {
                         const checked = (formData.id_ambientes || []).includes(Number(amb.id_ambiente));
+                        const mantenimiento = amb.estado_administrativo === 'NO_DISPONIBLE';
                         return (
                           <div key={amb.id_ambiente} className="form-check mb-1">
                             <input
                               className="form-check-input"
                               type="checkbox"
                               id={`ambiente-nuevo-${amb.id_ambiente}`}
+                              disabled={mantenimiento}
                               checked={checked}
                               onChange={(e) => {
                                 const id = Number(amb.id_ambiente);
@@ -240,7 +242,11 @@ export default function NuevoExamenModal({ isOpen, onClose, onSuccess }) {
                             >
                               <strong>{amb.codigo ? `${amb.codigo} - ${amb.nombre}` : amb.nombre}</strong>{' '}
                               <span className="text-muted">
-                                ({amb.asientos_disponibles ?? amb.capacidad} asientos)
+                                ({amb.capacidad} asientos · {mantenimiento
+                                  ? 'NO DISPONIBLE por mantenimiento'
+                                  : amb.estado === 'OCUPADO'
+                                    ? 'OCUPADO ahora; se validará el horario'
+                                    : 'DISPONIBLE'})
                               </span>
                             </label>
                           </div>

@@ -5,13 +5,19 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Ambiente;
 use App\Services\ControladorAccesoService;
+use App\Services\EstadoAmbienteService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class AmbienteController extends Controller
 {
-    public function index(Request $request, ControladorAccesoService $controladorAcceso)
+    public function index(
+        Request $request,
+        ControladorAccesoService $controladorAcceso,
+        EstadoAmbienteService $estados
+    )
     {
+        $estados->actualizarEstados();
         $query = Ambiente::query();
         if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO') {
             $query->whereIn('id_ambiente', $controladorAcceso->ambientesFisicos((int) $request->user()->id_usuario));
@@ -20,6 +26,11 @@ class AmbienteController extends Controller
         if ($request->filled('estado')) {
             $estado = strtoupper($request->estado);
             $query->where('estado', $estado);
+        }
+
+        if ($request->filled('estado_administrativo')) {
+            $estadoAdministrativo = strtoupper($request->estado_administrativo);
+            $query->where('estado_administrativo', $estadoAdministrativo);
         }
 
         if ($request->filled('buscar')) {
@@ -39,22 +50,37 @@ class AmbienteController extends Controller
         return response()->json($query->orderBy('nombre')->get());
     }
 
-    public function store(Request $request)
+    public function store(Request $request, EstadoAmbienteService $estados)
     {
         $data = $request->validate([
             'codigo'    => 'required|string|max:30|unique:ambiente,codigo',
             'nombre'    => 'required|string|max:100',
             'ubicacion' => 'nullable|string|max:150',
             'capacidad' => 'required|integer|min:1',
-            'estado'    => 'required|in:DISPONIBLE,NO_DISPONIBLE,disponible,no_disponible',
+            'estado'    => 'sometimes|required|in:DISPONIBLE,NO_DISPONIBLE,disponible,no_disponible',
+            'estado_administrativo' => 'sometimes|required|in:DISPONIBLE,NO_DISPONIBLE,disponible,no_disponible',
         ]);
 
-        $data['estado'] = strtoupper($data['estado']);
+        $estadoAdministrativo = strtoupper(
+            $data['estado_administrativo'] ?? $data['estado'] ?? 'DISPONIBLE'
+        );
+        unset($data['estado']);
+        $data['estado_administrativo'] = $estadoAdministrativo;
+        $data['estado'] = $estadoAdministrativo === 'NO_DISPONIBLE'
+            ? 'NO_DISPONIBLE'
+            : 'DISPONIBLE';
 
-        return response()->json(Ambiente::create($data), 201);
+        $ambiente = Ambiente::create($data);
+
+        return response()->json($estados->actualizarEstado((int) $ambiente->id_ambiente), 201);
     }
 
-    public function show(Request $request, string $id, ControladorAccesoService $controladorAcceso)
+    public function show(
+        Request $request,
+        string $id,
+        ControladorAccesoService $controladorAcceso,
+        EstadoAmbienteService $estados
+    )
     {
         $ambiente = Ambiente::findOrFail($id);
         if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
@@ -64,10 +90,10 @@ class AmbienteController extends Controller
             return response()->json(['message' => 'No tiene permisos para consultar este ambiente.'], 403);
         }
 
-        return response()->json($ambiente);
+        return response()->json($estados->actualizarEstado((int) $ambiente->id_ambiente));
     }
 
-    public function update(Request $request, string $id)
+    public function update(Request $request, string $id, EstadoAmbienteService $estados)
     {
         $ambiente = Ambiente::findOrFail($id);
 
@@ -77,15 +103,25 @@ class AmbienteController extends Controller
             'ubicacion' => 'nullable|string|max:150',
             'capacidad' => 'sometimes|required|integer|min:1',
             'estado'    => 'sometimes|required|in:DISPONIBLE,NO_DISPONIBLE,disponible,no_disponible',
+            'estado_administrativo' => 'sometimes|required|in:DISPONIBLE,NO_DISPONIBLE,disponible,no_disponible',
         ]);
 
-        if (isset($data['estado'])) {
-            $data['estado'] = strtoupper($data['estado']);
+        $estadoAdministrativo = $data['estado_administrativo'] ?? $data['estado'] ?? null;
+        unset($data['estado']);
+        if ($estadoAdministrativo !== null) {
+            $estadoAdministrativo = strtoupper($estadoAdministrativo);
+            $data['estado_administrativo'] = $estadoAdministrativo;
+            $data['estado'] = $estadoAdministrativo === 'NO_DISPONIBLE'
+                ? 'NO_DISPONIBLE'
+                : 'DISPONIBLE';
         }
 
-        $ambiente->update($data);
+        DB::transaction(function () use ($id, $data) {
+            $ambiente = Ambiente::query()->whereKey($id)->lockForUpdate()->firstOrFail();
+            $ambiente->update($data);
+        });
 
-        return response()->json($ambiente);
+        return response()->json($estados->actualizarEstado((int) $ambiente->id_ambiente));
     }
 
     public function destroy(string $id)
