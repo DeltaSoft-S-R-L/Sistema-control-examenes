@@ -13,8 +13,8 @@ return new class extends Migration
             $table->id('id_usuario');
             $table->string('nombre', 100);
             $table->string('apellido', 100);
-            $table->string('correo', 150)->unique();
-            $table->string('username', 50)->unique();
+            $table->string('correo', 150);
+            $table->string('username', 50);
             $table->string('password_hash', 255);
             $table->unsignedBigInteger('id_rol');
             $table->string('estado', 20);

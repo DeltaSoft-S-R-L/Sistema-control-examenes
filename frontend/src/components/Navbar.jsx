@@ -31,13 +31,19 @@ export default function Navbar() {
       ruta: '/estudiantes',
       nombre: 'Estudiantes',
       icono: 'bi-people',
-      roles: [ROLES.ADMINISTRADOR, ROLES.DOCENTE],
+      roles: [ROLES.ADMINISTRADOR],
     },
     {
       ruta: '/usuarios',
       nombre: 'Usuarios',
       icono: 'bi-person-gear',
       roles: [ROLES.ADMINISTRADOR],
+    },
+    {
+      ruta: '/controladores',
+      nombre: 'Personal de control',
+      icono: 'bi-person-badge',
+      roles: [ROLES.ADMINISTRADOR, ROLES.DOCENTE],
     },
     {
       ruta: '/ambientes',
@@ -47,7 +53,7 @@ export default function Navbar() {
     },
     {
       ruta: '/habilitaciones',
-      nombre: 'Habilitaciones',
+      nombre: 'Estudiantes',
       icono: 'bi-person-check',
       roles: [ROLES.DOCENTE],
     },

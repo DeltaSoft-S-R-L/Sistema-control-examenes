@@ -2,6 +2,11 @@
 import React, { useEffect, useState } from "react";
 import api from "../../services/api";
 
+const normalizarBusqueda = (texto) => String(texto || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLocaleLowerCase();
+
 export default function AsignarMateriasModal({
   mostrar,
   docente,
@@ -10,6 +15,7 @@ export default function AsignarMateriasModal({
   const [carreras, setCarreras] = useState([]);
   const [idCarrera, setIdCarrera] = useState("");
   const [materias, setMaterias] = useState([]);
+  const [buscarMateria, setBuscarMateria] = useState("");
   const [materiasSeleccionadas, setMateriasSeleccionadas] = useState([]);
   const [cargando, setCargando] = useState(false);
   const [cargandoMaterias, setCargandoMaterias] = useState(false);
@@ -24,6 +30,7 @@ export default function AsignarMateriasModal({
 
     setIdCarrera("");
     setMaterias([]);
+    setBuscarMateria("");
     setMateriasSeleccionadas([]);
     setCarreras([]);
     setError("");
@@ -165,6 +172,9 @@ export default function AsignarMateriasModal({
   const cantidadCarrera = materiasSeleccionadas.filter(
     (materia) => materia.id_carrera === Number(idCarrera)
   ).length;
+  const materiasFiltradas = materias.filter((materia) => (
+    normalizarBusqueda(`${materia.nombre} ${materia.codigo}`).includes(normalizarBusqueda(buscarMateria.trim()))
+  ));
 
   return (
     <div
@@ -205,15 +215,17 @@ export default function AsignarMateriasModal({
             )}
 
             <div className="mb-3">
-              <label className="form-label fw-semibold">
+              <label className="form-label fw-semibold" htmlFor="carrera-asignacion-docente">
                 Carrera
               </label>
 
               <select
+                id="carrera-asignacion-docente"
                 className="form-select"
                 value={idCarrera}
                 onChange={(event) => {
                   setIdCarrera(event.target.value);
+                  setBuscarMateria("");
                   setMensaje("");
                 }}
                 disabled={cargando || guardando}
@@ -257,31 +269,45 @@ export default function AsignarMateriasModal({
                     No hay materias disponibles para esta carrera.
                   </span>
                 ) : (
-                  materias.map((materia) => (
-                    <div
-                      className="form-check mb-2"
-                      key={materia.id_asignatura}
-                    >
-                      <input
-                        className="form-check-input"
-                        type="checkbox"
-                        id={`materia-${materia.id_asignatura}`}
-                        checked={estaSeleccionada(
-                          materia.id_asignatura
-                        )}
-                        disabled={cargando || guardando}
-                        onChange={() =>
-                          seleccionarMateria(materia.id_asignatura)
-                        }
-                      />
-                      <label
-                        className="form-check-label"
-                        htmlFor={`materia-${materia.id_asignatura}`}
+                  <>
+                    <label className="visually-hidden" htmlFor="buscar-materias-docente">Buscar materias</label>
+                    <input
+                      id="buscar-materias-docente"
+                      type="search"
+                      className="form-control mb-3"
+                      placeholder="Buscar por nombre o código..."
+                      value={buscarMateria}
+                      onChange={(event) => setBuscarMateria(event.target.value)}
+                      disabled={guardando}
+                    />
+                    {materiasFiltradas.length === 0 ? (
+                      <span className="text-muted">No hay materias que coincidan con la búsqueda.</span>
+                    ) : materiasFiltradas.map((materia) => (
+                      <div
+                        className="form-check mb-2"
+                        key={materia.id_asignatura}
                       >
-                        {materia.codigo} - {materia.nombre}
-                      </label>
-                    </div>
-                  ))
+                        <input
+                          className="form-check-input"
+                          type="checkbox"
+                          id={`materia-${materia.id_asignatura}`}
+                          checked={estaSeleccionada(
+                            materia.id_asignatura
+                          )}
+                          disabled={cargando || guardando}
+                          onChange={() =>
+                            seleccionarMateria(materia.id_asignatura)
+                          }
+                        />
+                        <label
+                          className="form-check-label"
+                          htmlFor={`materia-${materia.id_asignatura}`}
+                        >
+                          {materia.codigo} - {materia.nombre}
+                        </label>
+                      </div>
+                    ))}
+                  </>
                 )}
               </div>
             </div>

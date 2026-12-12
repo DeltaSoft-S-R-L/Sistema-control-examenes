@@ -52,7 +52,7 @@ class StoreUsuarioRequest extends FormRequest
                 'email',
                 'max:150',
                 'regex:/^[^@\s]+@(umss\.edu\.bo|gmail\.com)$/i',
-                'unique:usuario,correo',
+                Rule::unique('usuario', 'correo')->whereNull('deleted_at'),
             ],
 
             'username' => [
@@ -61,12 +61,11 @@ class StoreUsuarioRequest extends FormRequest
                 'min:3',
                 'max:50',
                 'regex:/^[a-zA-Z0-9_]+$/',
-                'unique:usuario,username',
+                Rule::unique('usuario', 'username')->whereNull('deleted_at'),
             ],
 
             'password' => [
-            Rule::requiredIf(fn () => !$this->boolean('enviar_correo')),
-                'nullable',
+                'required',
                 'string',
                 'min:8',
                 'regex:/[a-zA-Z]/',
@@ -76,7 +75,9 @@ class StoreUsuarioRequest extends FormRequest
             'id_rol' => [
                 'required',
                 'integer',
-                'exists:rol,id_rol',
+                Rule::exists('rol', 'id_rol')->where(
+                    fn ($query) => $query->where('nombre', '<>', 'ESTUDIANTE')
+                ),
             ],
 
             'estado' => [
@@ -90,7 +91,6 @@ class StoreUsuarioRequest extends FormRequest
                 'boolean',
             ],
 
-            'enviar_correo' => ['sometimes', 'boolean'],
         ];
     }
 

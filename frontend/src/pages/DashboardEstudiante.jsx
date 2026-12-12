@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import api from "../services/api";
 import FotoEstudiante from "../components/estudiantes/FotoEstudiante";
 import MisExamenes from "../components/estudiantes/MisExamenes";
@@ -7,9 +7,15 @@ export default function DashboardEstudiante() {
   const [perfil, setPerfil] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
-  const [qr, setQr] = useState(null);
-  const [errorQr, setErrorQr] = useState("");
-  const [cargandoQr, setCargandoQr] = useState(true);
+  const [fotoValida, setFotoValida] = useState(false);
+
+  const actualizarEstadoFoto = useCallback((estadoFoto) => {
+    const fotoAprobada = estadoFoto?.tiene_foto === true
+      && String(estadoFoto?.estado_validacion || "").trim().toLowerCase() === "aprobada";
+    const esValida = estadoFoto?.foto_valida ?? fotoAprobada;
+
+    setFotoValida(Boolean(esValida));
+  }, []);
 
   useEffect(() => {
     let activo = true;
@@ -33,28 +39,7 @@ export default function DashboardEstudiante() {
       }
     }
 
-    async function cargarQr() {
-      try {
-        const respuesta = await api.get("/estudiante/qr");
-
-        if (activo) {
-          setQr(respuesta.data);
-        }
-      } catch (err) {
-        if (activo) {
-          setErrorQr(
-            err.response?.data?.message || "No se pudo cargar tu código QR.",
-          );
-        }
-      } finally {
-        if (activo) {
-          setCargandoQr(false);
-        }
-      }
-    }
-
     cargarPerfil();
-    cargarQr();
 
     return () => {
       activo = false;
@@ -355,80 +340,7 @@ export default function DashboardEstudiante() {
         </section>
 
         {/* Sección de fotografía de identificación */}
-        <FotoEstudiante />
-
-        {/* Sección del código QR personal */}
-        <section
-          style={{
-            ...estilos.tarjeta,
-            marginBottom: "24px",
-            textAlign: "center",
-          }}
-        >
-          <h2 style={{ fontSize: "21px", marginTop: 0 }}>
-            Mi código QR de identificación
-          </h2>
-
-          <p style={{ color: "#64748b" }}>
-            Presenta este código al encargado para verificar tu identidad y
-            habilitación en el examen.
-          </p>
-
-          {cargandoQr ? (
-            <p>Cargando código QR...</p>
-          ) : errorQr ? (
-            <p role="alert" style={{ color: "#b91c1c" }}>
-              {errorQr}
-            </p>
-          ) : qr?.qr_svg ? (
-            <>
-              <div
-                style={{
-                  display: "inline-flex",
-                  padding: "16px",
-                  background: "#ffffff",
-                  border: "1px solid #e2e8f0",
-                  borderRadius: "12px",
-                  margin: "12px 0",
-                }}
-              >
-                <div
-                  className="qr-svg-contenedor"
-                  dangerouslySetInnerHTML={{
-                    __html: qr.qr_svg,
-                  }}
-                />
-              </div>
-
-              <p style={{ color: "#64748b", fontSize: "13px" }}>
-                Código personal firmado por el sistema.
-              </p>
-
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  const svg = new Blob([qr.qr_svg], {
-                    type: "image/svg+xml;charset=utf-8",
-                  });
-
-                  const url = URL.createObjectURL(svg);
-                  const enlace = document.createElement("a");
-
-                  enlace.href = url;
-                  enlace.download = "mi-codigo-qr.svg";
-                  enlace.click();
-
-                  URL.revokeObjectURL(url);
-                }}
-              >
-                Descargar mi QR
-              </button>
-            </>
-          ) : (
-            <p>No se recibió un código QR válido.</p>
-          )}
-        </section>
+        <FotoEstudiante onFotoActualizada={actualizarEstadoFoto} />
 
         <section style={estilos.tarjeta}>
           <div
@@ -523,7 +435,7 @@ export default function DashboardEstudiante() {
         </section>
 
         {/* Sección de Mis Exámenes (Issue #225) */}
-        <MisExamenes qrSvg={qr?.qr_svg} />
+        <MisExamenes habilitarQr={fotoValida} />
       </div>
     </main>
   );

@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CarreraController;
 use App\Http\Controllers\Api\EstudianteController;
 use App\Http\Controllers\Api\ExamenController;
+use App\Http\Controllers\Api\ExamenControladorController;
 use App\Http\Controllers\Api\FacultadController;
 use App\Http\Controllers\Api\HabilitacionController;
 use App\Http\Controllers\Api\IncidenciaController;
@@ -16,10 +17,10 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\DocenteAsignaturaController;
 use App\Models\Rol;
 use App\Http\Controllers\Api\NormaController;
-use App\Http\Controllers\Api\PasswordSetupController;
 use App\Http\Controllers\Api\PerfilEstudianteController;
 use App\Http\Controllers\Api\EstudianteFotoController;
 use App\Http\Controllers\Api\ReporteController;
+use App\Http\Controllers\Api\ControladorPersonalController;
 
 /*
 |--------------------------------------------------------------------------
@@ -36,19 +37,6 @@ Route::get('/health', fn () => response()->json([
 
 // Autenticación (público)
 Route::post('/login', [AuthController::class, 'login']);
-
-// Configuración de contraseña mediante enlace de correo (público)
-Route::middleware('throttle:6,1')->group(function () {
-    Route::post('/configurar-contrasena/verificar', [
-        PasswordSetupController::class,
-        'verificar'
-    ]);
-
-    Route::post('/configurar-contrasena', [
-        PasswordSetupController::class,
-        'configurar'
-    ]);
-});
 
 // Las fotos locales se entregan con enlaces temporales firmados; el archivo
 // permanece en almacenamiento privado y no requiere exponerlo como recurso público.
@@ -114,6 +102,17 @@ Route::get('/docente/mis-materias', [
 
         // Revocación de acceso de usuarios
         Route::match(['patch', 'post'], '/usuarios/{id}/revocar', [UsuarioController::class, 'revocar']);
+
+        // Reporte administrativo de asignaciones docentes por carrera.
+        Route::get('/reportes/docentes', [\App\Http\Controllers\Api\ReporteDocentesController::class, 'index']);
+    });
+
+    Route::middleware('role:ADMINISTRADOR,DOCENTE')->get('/controladores', [ControladorPersonalController::class, 'index']);
+    Route::middleware('role:ADMINISTRADOR')->get('/controladores/examenes', [ExamenControladorController::class, 'examenesGestionables']);
+    Route::middleware('role:DOCENTE')->group(function () {
+        Route::post('/docente/controladores', [ControladorPersonalController::class, 'store']);
+        Route::patch('/docente/controladores/{id}', [ControladorPersonalController::class, 'update']);
+        Route::delete('/docente/controladores/{id}', [ControladorPersonalController::class, 'destroy']);
     });
 
     /*
@@ -125,6 +124,9 @@ Route::get('/docente/mis-materias', [
     Route::get('/estudiantes/{id}/qr', [EstudianteController::class, 'generarQr'])
         ->middleware('role:ADMINISTRADOR');
     Route::get('/estudiantes/{estudiante}', [EstudianteController::class, 'show']);
+
+    // La verificación es de solo lectura; importar vuelve a validar al confirmar.
+    Route::post('/estudiantes/importar/verificar', [EstudianteController::class, 'verificarImportacion']);
 
     // El controlador autoriza ADMINISTRADOR o DOCENTE y limita al docente
     // a las materias que tiene asignadas.
@@ -181,6 +183,14 @@ Route::get('/docente/mis-materias', [
 
     Route::get('/examenes/{id}/auditoria', [ExamenController::class, 'auditoria'])
         ->middleware('role:DOCENTE');
+
+    Route::middleware('role:DOCENTE,ADMINISTRADOR')->group(function () {
+        Route::get('/examenes/{examen}/controladores/candidatos', [ExamenControladorController::class, 'candidatos']);
+        Route::get('/examenes/{examen}/controladores', [ExamenControladorController::class, 'index']);
+        Route::post('/examenes/{examen}/controladores', [ExamenControladorController::class, 'store']);
+        Route::patch('/examenes/{examen}/controladores/{controlador}', [ExamenControladorController::class, 'update']);
+        Route::delete('/examenes/{examen}/controladores/{controlador}', [ExamenControladorController::class, 'destroy']);
+    });
 
     Route::middleware('role:DOCENTE')->group(function () {
         Route::post('/examenes/{id}/normas', [NormaController::class, 'store']);
@@ -256,6 +266,7 @@ Route::get('/docente/mis-materias', [
     });
 
     Route::middleware('role:DOCENTE,CONTROL_INGRESO')->group(function () {
+        Route::get('/reportes/general', [ReporteController::class, 'general']);
         Route::get('/reportes/examenes', [ReporteController::class, 'examenes']);
         Route::get('/reportes/examenes/{id}/asistencia', [ReporteController::class, 'asistencia']);
         Route::get('/reportes/examenes/{id}/intentos', [ReporteController::class, 'intentos']);

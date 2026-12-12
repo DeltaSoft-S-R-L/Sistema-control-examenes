@@ -137,6 +137,7 @@ class VerificacionEstudianteTest extends TestCase
             'correo'               => 'juan.perez@universidad.edu',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteHabilitado);
 
         $this->estudianteInhabilitado = Estudiante::create([
             'ci'                   => '2222222',
@@ -175,6 +176,8 @@ class VerificacionEstudianteTest extends TestCase
             'motivo'                 => 'No cumple requisito de asistencia mínima (65%)',
         ]);
         // $this->estudianteNoAsociado no tiene registro en Habilitacion
+
+        $this->asignarControladorDePrueba($this->userControl, $this->examen, $this->asignacionAmbiente);
     }
 
     // ─────────────────────────────────────────────────────────────────
@@ -214,16 +217,8 @@ class VerificacionEstudianteTest extends TestCase
                 'examen_id' => $this->examen->id_examen,
             ]);
 
-        $response->assertStatus(200)
-            ->assertJson([
-                'metodo'     => 'CI',
-                'estudiante' => [
-                    'ci' => $this->estudianteHabilitado->ci,
-                ],
-                'examen'     => [
-                    'id' => $this->examen->id_examen,
-                ],
-            ]);
+        $response->assertStatus(409)
+            ->assertJsonPath('code', 'REINGRESO_NO_PERMITIDO');
 
         // 2. Consulta de habilitación reporta REINGRESO con fecha y ambiente
         $resultado = HabilitacionService::verificarHabilitacion($this->estudianteHabilitado, $this->examen);
@@ -249,13 +244,8 @@ class VerificacionEstudianteTest extends TestCase
                 'examen_id' => $this->examen->id_examen,
             ]);
 
-        $response->assertStatus(200)
-            ->assertJson([
-                'metodo'     => 'CI',
-                'estudiante' => [
-                    'ci' => $this->estudianteInhabilitado->ci,
-                ],
-            ]);
+        $response->assertStatus(409)
+            ->assertJsonPath('code', 'REINGRESO_NO_PERMITIDO');
 
         // 2. Prioridad de REINGRESO sobre NO_HABILITADO
         $resultado = HabilitacionService::verificarHabilitacion($this->estudianteInhabilitado, $this->examen);
@@ -311,13 +301,9 @@ class VerificacionEstudianteTest extends TestCase
                 'examen_id' => $this->examen->id_examen,
             ]);
 
-        $resIdentidad->assertStatus(200)
-            ->assertJson([
-                'metodo'     => 'SIS',
-                'estudiante' => [
-                    'codigo_sis' => '202000002',
-                ],
-            ]);
+        $resIdentidad->assertForbidden()
+            ->assertJsonPath('code', 'NO_HABILITADO')
+            ->assertJsonPath('motivo', 'No cumple requisito de asistencia mínima (65%)');
 
         // Al verificar ambiente o intentar ingreso, retorna 403 NO_HABILITADO
         $resAmbiente = $this->withHeader('Authorization', "Bearer {$this->tokenControl}")
@@ -561,7 +547,8 @@ class VerificacionEstudianteTest extends TestCase
                 'valor'     => $this->estudianteInhabilitado->codigo_universitario,
                 'examen_id' => $this->examen->id_examen,
             ]);
-        $resExistente->assertStatus(200)->assertJson(['metodo' => 'SIS']);
+        $resExistente->assertForbidden()
+            ->assertJsonPath('code', 'NO_HABILITADO');
 
         $resInexistente = $this->withHeader('Authorization', "Bearer {$this->tokenControl}")
             ->postJson('/api/verificaciones/documento', [

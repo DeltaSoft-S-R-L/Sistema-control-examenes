@@ -28,10 +28,7 @@ export default function Sidebar() {
       to: '/estudiantes',
       label: 'Estudiantes',
       icon: 'bi-people',
-      roles: [
-        ROLES.ADMINISTRADOR,
-        ROLES.DOCENTE,
-      ],
+      roles: [ROLES.ADMINISTRADOR],
     },
     {
       to: '/usuarios',
@@ -40,6 +37,12 @@ export default function Sidebar() {
       roles: [
         ROLES.ADMINISTRADOR,
       ],
+    },
+    {
+      to: '/controladores',
+      label: 'Personal de control',
+      icon: 'bi-person-badge',
+      roles: [ROLES.ADMINISTRADOR, ROLES.DOCENTE],
     },
     {
       to: '/ambientes',
@@ -51,7 +54,7 @@ export default function Sidebar() {
     },
     {
       to: '/habilitaciones',
-      label: 'Habilitaciones',
+      label: 'Estudiantes',
       icon: 'bi-person-check',
       roles: [
         ROLES.DOCENTE,

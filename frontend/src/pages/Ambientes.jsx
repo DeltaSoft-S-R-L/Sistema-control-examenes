@@ -1,10 +1,14 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import api from '../services/api';
+import { getRol, ROLES } from '../utils/auth';
 
 export default function Ambientes() {
+  const esAdministrador = getRol() === ROLES.ADMINISTRADOR;
   const [ambientes, setAmbientes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [mensaje, setMensaje] = useState('');
+  const [actualizandoId, setActualizandoId] = useState(null);
 
   // Filtros interactivos
   const [buscar, setBuscar] = useState('');
@@ -22,6 +26,30 @@ export default function Ambientes() {
       setError('No se pudieron cargar los ambientes. Verifique la conexión con el servidor.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const cambiarDisponibilidadAdministrativa = async (ambiente) => {
+    const siguiente = ambiente.estado_administrativo === 'NO_DISPONIBLE'
+      ? 'DISPONIBLE'
+      : 'NO_DISPONIBLE';
+    setActualizandoId(ambiente.id_ambiente);
+    setError(null);
+    setMensaje('');
+    try {
+      const { data } = await api.patch(`/ambientes/${ambiente.id_ambiente}`, {
+        estado_administrativo: siguiente,
+      });
+      setAmbientes((actuales) => actuales.map((item) => (
+        Number(item.id_ambiente) === Number(data.id_ambiente) ? data : item
+      )));
+      setMensaje(siguiente === 'NO_DISPONIBLE'
+        ? `${ambiente.nombre} quedó fuera de servicio.`
+        : `${ambiente.nombre} volvió a estar habilitado.`);
+    } catch (err) {
+      setError(err.response?.data?.message || 'No se pudo actualizar el estado administrativo del ambiente.');
+    } finally {
+      setActualizandoId(null);
     }
   };
 
@@ -49,6 +77,7 @@ export default function Ambientes() {
       const matchEstado =
         !filtroEstado ||
         (filtroEstado === 'DISPONIBLE' && estadoNormalizado === 'DISPONIBLE') ||
+        (filtroEstado === 'OCUPADO' && estadoNormalizado === 'OCUPADO') ||
         (filtroEstado === 'NO_DISPONIBLE' && estadoNormalizado === 'NO_DISPONIBLE');
 
       // Rangos unificados: Pequeña (<35), Mediana (35-60), Grande (>60)
@@ -83,8 +112,8 @@ export default function Ambientes() {
     setFiltroCapacidad('');
   };
 
-  const getBadgeEstado = (estado) => {
-    const st = (estado || '').toUpperCase();
+  const getBadgeEstado = (ambiente) => {
+    const st = (ambiente.estado || '').toUpperCase();
     if (st === 'DISPONIBLE') {
       return (
         <span className="badge bg-success-subtle text-success border border-success-subtle fw-semibold">
@@ -92,9 +121,16 @@ export default function Ambientes() {
         </span>
       );
     }
+    if (st === 'OCUPADO') {
+      return (
+        <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle fw-semibold">
+          <i className="bi bi-clock-history me-1"></i>OCUPADO
+        </span>
+      );
+    }
     return (
       <span className="badge bg-secondary-subtle text-secondary border border-secondary-subtle fw-semibold">
-        <i className="bi bi-dash-circle me-1"></i>NO DISPONIBLE
+        <i className="bi bi-tools me-1"></i>NO DISPONIBLE · MANTENIMIENTO
       </span>
     );
   };
@@ -128,6 +164,7 @@ export default function Ambientes() {
           </button>
         </div>
       )}
+      {mensaje && <div className="alert alert-success py-2" role="status">{mensaje}</div>}
 
       {/* Tarjetas de Resumen Métrico */}
       <div className="row g-3 mb-4">
@@ -228,6 +265,7 @@ export default function Ambientes() {
               >
                 <option value="">Todos los estados</option>
                 <option value="DISPONIBLE">Solo Disponibles</option>
+                <option value="OCUPADO">Ocupados ahora</option>
                 <option value="NO_DISPONIBLE">No Disponibles</option>
               </select>
             </div>
@@ -319,7 +357,7 @@ export default function Ambientes() {
                           </span>
                           <h5 className="fw-bold text-dark mb-0">{amb.nombre}</h5>
                         </div>
-                        {getBadgeEstado(amb.estado)}
+                        {getBadgeEstado(amb)}
                       </div>
 
                       {/* Ubicación */}
@@ -380,7 +418,7 @@ export default function Ambientes() {
                     </div>
 
                     {/* Pie de tarjeta condicionado al estado */}
-                    <div className="d-flex justify-content-between align-items-center pt-2 border-top text-muted small">
+                    <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2 border-top text-muted small">
                       {isDisponible ? (
                         <span className="text-success fw-semibold">
                           <i className="bi bi-check2-circle me-1"></i>
@@ -388,9 +426,25 @@ export default function Ambientes() {
                         </span>
                       ) : (
                         <span className="text-danger fw-semibold">
-                          <i className="bi bi-x-circle me-1"></i>
-                          No disponible para exámenes
+                          <i className={`bi ${amb.estado === 'OCUPADO' ? 'bi-clock-history' : 'bi-x-circle'} me-1`}></i>
+                          {amb.estado === 'OCUPADO'
+                            ? 'Ocupación temporal por examen en curso'
+                            : 'Deshabilitado administrativamente'}
                         </span>
+                      )}
+                      {esAdministrador && (
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${amb.estado_administrativo === 'NO_DISPONIBLE' ? 'btn-outline-success' : 'btn-outline-secondary'}`}
+                          disabled={actualizandoId !== null}
+                          onClick={() => cambiarDisponibilidadAdministrativa(amb)}
+                        >
+                          {actualizandoId === amb.id_ambiente
+                            ? 'Actualizando…'
+                            : amb.estado_administrativo === 'NO_DISPONIBLE'
+                              ? 'Habilitar ambiente'
+                              : 'Marcar mantenimiento'}
+                        </button>
                       )}
                       <span className="fw-semibold text-secondary">
                         ID #{amb.id_ambiente}

@@ -111,6 +111,9 @@ class NormaControllerTest extends TestCase
             'estado'        => 'HABILITADO',
             'motivo'        => null,
         ]);
+
+        $asignacionControl = $this->asignarControladorDePrueba($this->userControl, $this->examen);
+        $this->habilitacion->update(['id_asignacion_ambiente' => $asignacionControl->id_asignacion_ambiente]);
     }
 
     public function test_docente_puede_crear_norma_general(): void

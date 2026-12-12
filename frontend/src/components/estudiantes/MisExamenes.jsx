@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import api from "../../services/api";
 
-export default function MisExamenes({ onVerQr, qrSvg }) {
+export default function MisExamenes({ habilitarQr = false }) {
   const [examenes, setExamenes] = useState([]);
   const [clasificacion, setClasificacion] = useState({
     activos: [],
@@ -20,6 +20,44 @@ export default function MisExamenes({ onVerQr, qrSvg }) {
   const [actualizando, setActualizando] = useState(false);
   const [error, setError] = useState("");
   const [examenModalQr, setExamenModalQr] = useState(null);
+  const [qrSvg, setQrSvg] = useState("");
+  const [errorQr, setErrorQr] = useState("");
+  const [cargandoQr, setCargandoQr] = useState(false);
+  const solicitudQrRef = useRef(0);
+
+  const generarQr = async (examen) => {
+    const solicitud = ++solicitudQrRef.current;
+    setExamenModalQr(examen);
+    setQrSvg("");
+    setErrorQr("");
+    setCargandoQr(true);
+
+    try {
+      const respuesta = await api.get("/estudiante/qr", {
+        params: { examen_id: examen.id_examen },
+      });
+      if (solicitud === solicitudQrRef.current) {
+        setQrSvg(respuesta.data?.qr_svg || "");
+      }
+    } catch (err) {
+      if (solicitud === solicitudQrRef.current) {
+        setErrorQr(
+          err.response?.data?.message ||
+            "No se pudo generar el código QR para este examen. Actualiza el estado e inténtalo otra vez.",
+        );
+      }
+    } finally {
+      if (solicitud === solicitudQrRef.current) setCargandoQr(false);
+    }
+  };
+
+  const cerrarQr = () => {
+    solicitudQrRef.current += 1;
+    setExamenModalQr(null);
+    setQrSvg("");
+    setErrorQr("");
+    setCargandoQr(false);
+  };
 
   const cargarExamenes = async (esRefrescoManual = false) => {
     if (esRefrescoManual) {
@@ -503,7 +541,7 @@ export default function MisExamenes({ onVerQr, qrSvg }) {
                 )}
 
                 {/* Pie de la tarjeta con acción de QR */}
-                <div
+                {habilitarQr && ex.estado_habilitacion === "HABILITADO" && <div
                   style={{
                     display: "flex",
                     justifyContent: "flex-end",
@@ -514,18 +552,12 @@ export default function MisExamenes({ onVerQr, qrSvg }) {
                   <button
                     type="button"
                     className="btn btn-outline-dark btn-sm d-flex align-items-center gap-1"
-                    onClick={() => {
-                      if (onVerQr) {
-                        onVerQr(ex);
-                      } else {
-                        setExamenModalQr(ex);
-                      }
-                    }}
+                    onClick={() => generarQr(ex)}
                     data-testid={`btn-ver-qr-${ex.id_examen}`}
                   >
                     <span>📱</span> Presentar QR para este examen
                   </button>
-                </div>
+                </div>}
               </div>
             );
           })}
@@ -533,7 +565,7 @@ export default function MisExamenes({ onVerQr, qrSvg }) {
       )}
 
       {/* Modal / Diálogo de QR para el examen si no se delegó al padre */}
-      {examenModalQr && qrSvg && (
+      {examenModalQr && (
         <div
           className="modal show d-block"
           tabIndex="-1"
@@ -550,7 +582,7 @@ export default function MisExamenes({ onVerQr, qrSvg }) {
                 <button
                   type="button"
                   className="btn-close"
-                  onClick={() => setExamenModalQr(null)}
+                  onClick={cerrarQr}
                   aria-label="Cerrar"
                 />
               </div>
@@ -559,10 +591,12 @@ export default function MisExamenes({ onVerQr, qrSvg }) {
                   Materia: {examenModalQr.asignatura} | Ambiente:{" "}
                   {examenModalQr.ambiente?.nombre || "General"}
                 </p>
-                <div
+                {cargandoQr && <p role="status">Generando código QR...</p>}
+                {errorQr && <p role="alert" className="text-danger">{errorQr}</p>}
+                {qrSvg && <div
                   className="qr-svg-contenedor d-inline-block p-3 border rounded bg-white my-2"
                   dangerouslySetInnerHTML={{ __html: qrSvg }}
-                />
+                />}
                 <p className="text-muted small mt-2">
                   Presenta este código en la puerta del aula para registrar tu
                   ingreso.
@@ -572,10 +606,19 @@ export default function MisExamenes({ onVerQr, qrSvg }) {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setExamenModalQr(null)}
+                  onClick={cerrarQr}
                 >
                   Cerrar
                 </button>
+                {errorQr && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => generarQr(examenModalQr)}
+                  >
+                    Intentar de nuevo
+                  </button>
+                )}
               </div>
             </div>
           </div>

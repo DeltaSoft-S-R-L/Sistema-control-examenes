@@ -11,12 +11,14 @@ use App\Models\Habilitacion;
 use App\Models\NormaExamen;
 use App\Models\ReglaExamen;
 use App\Models\ReglaIndividual;
+use App\Services\ControladorAccesoService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class NormaController extends Controller
 {
-    public function index(Request $request, string|int $id): JsonResponse
+    public function index(Request $request, string|int $id, ControladorAccesoService $controladorAcceso): JsonResponse
     {
         $examen = Examen::find($id);
 
@@ -26,6 +28,11 @@ class NormaController extends Controller
             ], 404);
         }
 
+        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+            && !$controladorAcceso->puedeAccederExamen((int) $request->user()->id_usuario, (int) $examen->id_examen)) {
+            return response()->json(['message' => 'No tiene permisos para consultar las normas de este examen.'], 403);
+        }
+
         $this->sincronizarReglasLegadas(
             $examen,
             (int) ($request->user()?->id_usuario ?? $request->user()?->id)
@@ -33,6 +40,22 @@ class NormaController extends Controller
 
         $query = NormaExamen::with(['estudiante', 'creador'])
             ->where('id_examen', $examen->id_examen);
+
+        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO') {
+            $asignaciones = $controladorAcceso->asignacionesAmbiente(
+                (int) $request->user()->id_usuario,
+                (int) $examen->id_examen
+            );
+            $query->where(function ($normas) use ($examen, $asignaciones) {
+                $normas->whereNull('id_estudiante')->orWhereIn(
+                    'id_estudiante',
+                    DB::table('habilitacion')
+                        ->where('id_examen', $examen->id_examen)
+                        ->whereIn('id_asignacion_ambiente', $asignaciones)
+                        ->select('id_estudiante')
+                );
+            });
+        }
 
         if ($request->filled('tipo')) {
             $query->where('tipo', strtoupper(trim((string) $request->tipo)));

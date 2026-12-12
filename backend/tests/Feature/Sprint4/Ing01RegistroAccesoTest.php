@@ -117,6 +117,7 @@ class Ing01RegistroAccesoTest extends TestCase
             'correo' => 'lucas.camacho@est.umss.edu',
             'estado' => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudiante1);
 
         $this->habilitacion1 = Habilitacion::create([
             'id_estudiante' => $this->estudiante1->id_estudiante,
@@ -134,6 +135,7 @@ class Ing01RegistroAccesoTest extends TestCase
             'correo' => 'camila.navarro@est.umss.edu',
             'estado' => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudiante2);
 
         $this->habilitacion2 = Habilitacion::create([
             'id_estudiante' => $this->estudiante2->id_estudiante,
@@ -141,6 +143,9 @@ class Ing01RegistroAccesoTest extends TestCase
             'id_asignacion_ambiente' => $this->asignacionAmbiente->id_asignacion_ambiente,
             'estado' => 'HABILITADO',
         ]);
+
+        $this->asignarControladorDePrueba($this->controlador1, $this->examen, $this->asignacionAmbiente);
+        $this->asignarControladorDePrueba($this->controlador2, $this->examen, $this->asignacionAmbiente);
     }
 
     public function test_controlador_asignado_es_exactamente_el_que_ejecuto_la_llamada(): void

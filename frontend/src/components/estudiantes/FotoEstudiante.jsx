@@ -4,8 +4,9 @@ import RecortadorFoto from "./RecortadorFoto";
 
 const TAMANO_MAXIMO = 5 * 1024 * 1024;
 const TIPOS_PERMITIDOS = ["image/jpeg", "image/png"];
+const NOOP = () => {};
 
-export default function FotoEstudiante() {
+export default function FotoEstudiante({ onFotoActualizada = NOOP }) {
   const [archivo, setArchivo] = useState(null);
   const [vistaPrevia, setVistaPrevia] = useState("");
   const [imagenParaRecortar, setImagenParaRecortar] = useState("");
@@ -28,6 +29,7 @@ export default function FotoEstudiante() {
         if (activo) {
           setEstadoFoto(respuesta.data);
           setErrorConsulta("");
+          onFotoActualizada(respuesta.data);
         }
       } catch (error) {
         console.error("ERROR AL CONSULTAR FOTOGRAFÍA:", {
@@ -53,7 +55,7 @@ export default function FotoEstudiante() {
     return () => {
       activo = false;
     };
-  }, []);
+  }, [onFotoActualizada]);
   useEffect(() => {
     if (!archivo) {
       setVistaPrevia("");
@@ -186,9 +188,22 @@ export default function FotoEstudiante() {
 
       setArchivo(null);
 
-      const estadoActualizado = await api.get("/estudiante/foto");
-      setEstadoFoto(estadoActualizado.data);
-      setErrorConsulta("");
+      const fotoRegistrada = {
+        tiene_foto: respuesta.data.tiene_foto === true,
+        foto_valida: respuesta.data.foto_valida === true,
+        estado_validacion: respuesta.data.estado_validacion,
+      };
+      setEstadoFoto(fotoRegistrada);
+      onFotoActualizada(fotoRegistrada);
+
+      try {
+        const estadoActualizado = await api.get("/estudiante/foto");
+        setEstadoFoto(estadoActualizado.data);
+        onFotoActualizada(estadoActualizado.data);
+        setErrorConsulta("");
+      } catch {
+        setErrorConsulta("No se pudo actualizar el estado de la fotografía.");
+      }
     } catch (error) {
       const datosError = error.response?.data;
 
@@ -212,6 +227,7 @@ export default function FotoEstudiante() {
         try {
           const estadoActualizado = await api.get("/estudiante/foto");
           setEstadoFoto(estadoActualizado.data);
+          onFotoActualizada(estadoActualizado.data);
         } catch {
           setErrorConsulta("No se pudo actualizar el estado de la fotografía.");
         }
@@ -388,6 +404,12 @@ export default function FotoEstudiante() {
           ) : (
             <p style={{ color: "#b91c1c", fontSize: "14px" }}>
               No está permitido seleccionar una fotografía en este momento.
+            </p>
+          )}
+
+          {!cargandoFoto && !errorConsulta && estadoFoto?.foto_valida !== true && (
+            <p role="status" style={{ color: "#854d0e", fontSize: "14px" }}>
+              Debes registrar una fotografía válida para acceder a tu código QR.
             </p>
           )}
 

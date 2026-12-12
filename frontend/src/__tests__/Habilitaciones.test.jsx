@@ -1,0 +1,146 @@
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+
+const { mockGet, mockPatch } = vi.hoisted(() => ({
+  mockGet: vi.fn(),
+  mockPatch: vi.fn(),
+}));
+
+vi.mock('../services/api', () => ({
+  default: {
+    get: mockGet,
+    patch: mockPatch,
+    post: vi.fn(),
+  },
+}));
+
+import Habilitaciones from '../pages/Habilitaciones';
+
+describe('vista unificada de estudiantes docentes', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem('usuario', JSON.stringify({ rol: 'DOCENTE' }));
+    mockGet.mockReset();
+    mockPatch.mockReset();
+    mockGet.mockImplementation((path) => {
+      if (path === '/examenes') {
+        return Promise.resolve({ data: [{ id_examen: 7, id_asignatura: 3, nombre: 'Parcial de prueba', fecha: '2026-12-15' }] });
+      }
+      if (path === '/docente/mis-materias') {
+        return Promise.resolve({ data: { materias: [{ id_asignatura: 3, codigo: 'MAT-03', asignatura: 'Materia tres' }] } });
+      }
+      if (path === '/estudiantes') {
+        return Promise.resolve({
+          data: {
+            data: [{
+              id_estudiante: 12,
+              codigo_universitario: 'SIS-12',
+              ci: '1234567',
+              nombre: 'Ana',
+              apellido: 'Prueba',
+              correo: 'ana@example.test',
+              foto: { estado_validacion: 'APROBADA' },
+            }],
+            last_page: 1,
+          },
+        });
+      }
+      if (path === '/habilitaciones') {
+        return Promise.resolve({
+          data: {
+            data: [{
+              id_habilitacion: 44,
+              id_estudiante: 12,
+              id_examen: 7,
+              estado: 'HABILITADO',
+              estudiante: { id_estudiante: 12, nombre: 'Ana', apellido: 'Prueba' },
+              asignacion_ambiente: { ambiente: { nombre: 'Aula 4' } },
+            }],
+            last_page: 1,
+          },
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+  });
+
+  afterEach(() => cleanup());
+
+  it('muestra foto, aula y acciones en una sola tabla y filtra por estado', async () => {
+    render(<MemoryRouter><Habilitaciones /></MemoryRouter>);
+
+    fireEvent.change(await screen.findByLabelText('Examen'), { target: { value: '7' } });
+
+    expect(await screen.findByText('Aula 4')).toBeInTheDocument();
+    expect(screen.getByText('Válida')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Inhabilitar' })).toBeInTheDocument();
+    expect(screen.queryByText('Habilitaciones vigentes')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Filtrar por estado de habilitación'), {
+      target: { value: 'PENDIENTE' },
+    });
+    expect(await screen.findByText('No se encontraron estudiantes con este estado.')).toBeInTheDocument();
+    expect(screen.queryByText('SIS-12')).not.toBeInTheDocument();
+  });
+
+  it('integra el importador CSV y ofrece las materias asignadas', async () => {
+    render(<MemoryRouter><Habilitaciones /></MemoryRouter>);
+    const botonImportar = await screen.findByRole('button', { name: 'Importar CSV' });
+    await waitFor(() => expect(botonImportar).not.toBeDisabled());
+    fireEvent.click(botonImportar);
+
+    const materia = await screen.findByLabelText(/Materia de destino/);
+    expect(materia).toHaveTextContent('MAT-03 · Materia tres');
+  });
+
+  it('alerta por fotografías ausentes o inválidas si el examen las requiere', async () => {
+    mockGet.mockImplementation((path) => {
+      if (path === '/examenes') {
+        return Promise.resolve({ data: [{ id_examen: 7, id_asignatura: 3, nombre: 'Parcial de prueba', requiere_foto: true }] });
+      }
+      if (path === '/docente/mis-materias') {
+        return Promise.resolve({ data: { materias: [] } });
+      }
+      if (path === '/estudiantes') {
+        return Promise.resolve({ data: { data: [
+          { id_estudiante: 12, codigo_universitario: 'SIS-12', nombre: 'Ana', apellido: 'Valida', foto: { estado_validacion: 'APROBADA' } },
+          { id_estudiante: 13, codigo_universitario: 'SIS-13', nombre: 'Luis', apellido: 'SinFoto', foto: null },
+          { id_estudiante: 14, codigo_universitario: 'SIS-14', nombre: 'Rosa', apellido: 'Invalida', foto: { estado_validacion: 'RECHAZADA' } },
+        ], last_page: 1 } });
+      }
+      if (path === '/habilitaciones') return Promise.resolve({ data: { data: [], last_page: 1 } });
+      return Promise.resolve({ data: [] });
+    });
+
+    render(<MemoryRouter><Habilitaciones /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Examen'), { target: { value: '7' } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('2 estudiantes visibles no tienen una fotografía aprobada.');
+    expect(screen.getByText('Requerida: sin foto')).toBeInTheDocument();
+    expect(screen.getByText('Requerida: no válida')).toBeInTheDocument();
+  });
+
+  it('no muestra la alerta por examen cuando el requisito está desactivado', async () => {
+    mockGet.mockImplementation((path) => {
+      if (path === '/examenes') {
+        return Promise.resolve({ data: [{ id_examen: 7, id_asignatura: 3, nombre: 'Parcial de prueba', requiere_foto: false }] });
+      }
+      if (path === '/docente/mis-materias') return Promise.resolve({ data: { materias: [] } });
+      if (path === '/estudiantes') {
+        return Promise.resolve({ data: { data: [
+          { id_estudiante: 13, codigo_universitario: 'SIS-13', nombre: 'Luis', apellido: 'SinFoto', foto: null },
+        ], last_page: 1 } });
+      }
+      if (path === '/habilitaciones') return Promise.resolve({ data: { data: [], last_page: 1 } });
+      return Promise.resolve({ data: [] });
+    });
+
+    render(<MemoryRouter><Habilitaciones /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Examen'), { target: { value: '7' } });
+
+    expect(await screen.findByText('Sin fotografía')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});

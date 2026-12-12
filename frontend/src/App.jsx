@@ -7,7 +7,6 @@ import api from "./services/api";
 
 // Páginas
 import Login from "./pages/Login";
-import ConfigurarContrasena from "./pages/ConfigurarContrasena";
 import Dashboard from "./pages/Dashboard";
 import DashboardEstudiante from "./pages/DashboardEstudiante";
 import Examenes from "./pages/Examenes";
@@ -19,6 +18,8 @@ import ControlIngreso from "./pages/ControlIngreso";
 import VerificacionMovil from "./pages/VerificacionMovil";
 import Incidencias from "./pages/Incidencias";
 import Reportes from "./pages/Reportes";
+import ReporteDocentes from "./pages/ReporteDocentes";
+import Controladores from "./pages/Controladores";
 
 import { getUsuario, normalizarUsuario, ROLES } from "./utils/auth";
 
@@ -68,10 +69,6 @@ function RutasConSesion() {
     <Routes>
         {/* Rutas públicas */}
         <Route path="/login" element={<Login />} />
-        <Route
-          path="/configurar-contrasena"
-          element={<ConfigurarContrasena />}
-        />
 
         {/* Cualquier usuario autenticado */}
         <Route element={<ProtectedRoute />}>
@@ -99,15 +96,14 @@ function RutasConSesion() {
               <Route path="/" element={<Dashboard />} />
             </Route>
 
-            {/* Administrador y docente: gestión de estudiantes */}
+            {/* Estudiantes: directorio de administración y vista docente unificada */}
             <Route
               element={
-                <ProtectedRoute
-                  rolesPermitidos={[ROLES.ADMINISTRADOR, ROLES.DOCENTE]}
-                />
+                <ProtectedRoute rolesPermitidos={[ROLES.ADMINISTRADOR, ROLES.DOCENTE]} />
               }
             >
-              <Route path="/estudiantes" element={<Estudiantes />} />
+              <Route path="/estudiantes" element={<PaginaEstudiantes />} />
+              <Route path="/controladores" element={<Controladores />} />
             </Route>
 
             {/* Gestión académica de exámenes y habilitaciones: solo docente */}
@@ -126,6 +122,7 @@ function RutasConSesion() {
             >
               <Route path="/usuarios" element={<Usuarios />} />
               <Route path="/ambientes" element={<Ambientes />} />
+              <Route path="/reportes/docentes" element={<ReporteDocentes />} />
             </Route>
 
             {/* Docente y personal de control: operación del examen */}
@@ -169,6 +166,12 @@ function RutasConSesion() {
         <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
+}
+
+function PaginaEstudiantes() {
+  return getUsuario()?.rol === ROLES.ADMINISTRADOR
+    ? <Estudiantes />
+    : <Navigate to="/habilitaciones" replace />;
 }
 
 export default function App() {

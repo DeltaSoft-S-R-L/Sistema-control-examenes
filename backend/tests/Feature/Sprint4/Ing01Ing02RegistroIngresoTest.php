@@ -143,6 +143,7 @@ class Ing01Ing02RegistroIngresoTest extends TestCase
             'correo'               => 'ana.torres@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteHabilitado);
 
         $this->habilitacionValida = Habilitacion::create([
             'id_estudiante' => $this->estudianteHabilitado->id_estudiante,
@@ -159,6 +160,7 @@ class Ing01Ing02RegistroIngresoTest extends TestCase
             'correo'               => 'pedro.molina@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteInhabilitado);
 
         $this->habilitacionInvalida = Habilitacion::create([
             'id_estudiante'  => $this->estudianteInhabilitado->id_estudiante,
@@ -167,6 +169,8 @@ class Ing01Ing02RegistroIngresoTest extends TestCase
             'motivo_tipo'    => 'MORA',
             'motivo_detalle' => 'Pendiente pago de matrícula',
         ]);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen, $this->asignacionAmbiente);
     }
 
     /**
@@ -271,7 +275,7 @@ class Ing01Ing02RegistroIngresoTest extends TestCase
             'tipo' => 'CI',
             'valor' => $this->estudianteInhabilitado->ci,
             'examen_id' => $this->examen->id_examen,
-        ], $headersControl)->assertOk()->assertJsonPath('habilitacion.estado', 'REINGRESO');
+        ], $headersControl)->assertStatus(409)->assertJsonPath('code', 'REINGRESO_NO_PERMITIDO');
 
         $this->postJson('/api/ingresos', [
             'id_examen' => $this->examen->id_examen,

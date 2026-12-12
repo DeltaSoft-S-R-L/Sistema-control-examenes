@@ -190,11 +190,13 @@ class RegisterUserTest extends TestCase
 
         $usuario = Usuario::where('username', 'carlos_g')->first();
 
-        // El password_hash no debe ser el texto plano
+        // El password_hash no debe ser el texto plano.
         $this->assertNotEquals('MiClave99', $usuario->password_hash);
-
-        // El hash debe ser verificable con PasswordHasher
         $this->assertTrue(PasswordHasher::verify('MiClave99', $usuario->password_hash));
+
+        $this->postJson('/api/login', ['username' => 'carlos_g', 'password' => 'MiClave99'])
+            ->assertOk()
+            ->assertJsonPath('usuario.username', 'carlos_g');
     }
 
     public function test_estado_por_defecto_es_activo(): void

@@ -5,17 +5,26 @@ export default function ImportarEstudiantesModal({
   mostrar,
   onCerrar,
   onImportado,
+  esDocente = false,
+  materias = [],
+  cargandoMaterias = false,
 }) {
   const [archivo, setArchivo] = useState(null);
+  const [idAsignatura, setIdAsignatura] = useState("");
   const [error, setError] = useState("");
+  const [verificando, setVerificando] = useState(false);
+  const [previsualizacion, setPrevisualizacion] = useState(null);
   const [importando, setImportando] = useState(false);
   const [resultado, setResultado] = useState(null);
 
   useEffect(() => {
     if (mostrar) {
       setArchivo(null);
+      setIdAsignatura("");
       setError("");
+      setPrevisualizacion(null);
       setResultado(null);
+      setVerificando(false);
       setImportando(false);
     }
   }, [mostrar]);
@@ -28,6 +37,7 @@ export default function ImportarEstudiantesModal({
     const seleccionado = e.target.files?.[0] || null;
 
     setError("");
+    setPrevisualizacion(null);
     setResultado(null);
 
     if (!seleccionado) {
@@ -47,11 +57,60 @@ export default function ImportarEstudiantesModal({
     setArchivo(seleccionado);
   };
 
+  const crearDatosFormulario = () => {
+    const formData = new FormData();
+    formData.append("archivo", archivo);
+    if (esDocente && idAsignatura) {
+      formData.append("id_asignatura", idAsignatura);
+    }
+    return formData;
+  };
+
+  const handleVerificar = async () => {
+    if (!archivo) {
+      setError("Seleccione un archivo CSV para continuar.");
+      return;
+    }
+
+    if (esDocente && !idAsignatura) {
+      setError("Seleccione la materia de destino antes de verificar.");
+      return;
+    }
+
+    setVerificando(true);
+    setError("");
+    setPrevisualizacion(null);
+    setResultado(null);
+
+    try {
+      const response = await api.post("/estudiantes/importar/verificar", crearDatosFormulario(), {
+        headers: {
+          "Content-Type": "multipart/form-data",
+        },
+      });
+
+      setPrevisualizacion(response.data);
+    } catch (err) {
+      const mensaje =
+        err.response?.data?.message ||
+        "No se pudo verificar el archivo de estudiantes.";
+
+      setError(mensaje);
+    } finally {
+      setVerificando(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!archivo) {
-      setError("Seleccione un archivo CSV para continuar.");
+    if (!previsualizacion) {
+      setError("Verifique el archivo antes de confirmar la importación.");
+      return;
+    }
+
+    if (previsualizacion.resumen?.importables < 1) {
+      setError("No hay filas válidas para importar.");
       return;
     }
 
@@ -60,10 +119,7 @@ export default function ImportarEstudiantesModal({
     setResultado(null);
 
     try {
-      const formData = new FormData();
-      formData.append("archivo", archivo);
-
-      const response = await api.post("/estudiantes/importar", formData, {
+      const response = await api.post("/estudiantes/importar", crearDatosFormulario(), {
         headers: {
           "Content-Type": "multipart/form-data",
         },
@@ -86,7 +142,7 @@ export default function ImportarEstudiantesModal({
   };
 
   const cerrarModal = () => {
-    if (!importando) {
+    if (!importando && !verificando) {
       onCerrar();
     }
   };
@@ -114,7 +170,7 @@ export default function ImportarEstudiantesModal({
                 type="button"
                 className="btn-close btn-close-white"
                 onClick={cerrarModal}
-                disabled={importando}
+                disabled={importando || verificando}
                 aria-label="Cerrar"
               ></button>
             </div>
@@ -145,6 +201,7 @@ export default function ImportarEstudiantesModal({
                     </div>
 
                     <div>Estudiantes importados: {resultado.importados}</div>
+                    <div>Ya asociados a la materia: {resultado.ya_asociados || 0}</div>
 
                     {resultado.errores?.length > 0 && (
                       <div className="mt-3">
@@ -186,13 +243,108 @@ export default function ImportarEstudiantesModal({
                     className="form-control"
                     accept=".csv,text/csv"
                     onChange={handleArchivo}
-                    disabled={importando}
+                    disabled={importando || verificando}
                   />
 
                   <div className="form-text">
                     Tamaño máximo permitido: 2 MB.
                   </div>
                 </div>
+
+                {esDocente && (
+                  <div className="mb-4">
+                    <label htmlFor="materia-destino-importacion" className="form-label fw-semibold">
+                      Materia de destino <span className="text-danger">*</span>
+                    </label>
+                    <select
+                      id="materia-destino-importacion"
+                      className="form-select"
+                      required
+                      value={idAsignatura}
+                      onChange={(e) => {
+                        setIdAsignatura(e.target.value);
+                        setPrevisualizacion(null);
+                        setResultado(null);
+                        setError("");
+                      }}
+                      disabled={verificando || importando}
+                    >
+                      <option value="">Seleccione una materia autorizada</option>
+                      {materias.map((materia) => (
+                        <option key={materia.id_asignatura} value={materia.id_asignatura}>
+                          {materia.codigo} · {materia.asignatura}
+                        </option>
+                      ))}
+                    </select>
+                    {materias.length === 0 && !cargandoMaterias && (
+                      <div className="form-text text-danger">
+                        No tiene materias asignadas para importar estudiantes.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {previsualizacion && (
+                  <div className="mb-4" role="status">
+                    <div className="alert alert-info">
+                      <div className="fw-semibold">{previsualizacion.message}</div>
+                      {previsualizacion.materia_destino && (
+                        <div>
+                          Materia de destino: {previsualizacion.materia_destino.codigo} · {previsualizacion.materia_destino.nombre}
+                        </div>
+                      )}
+                      <div className="mt-2">
+                        Total: {previsualizacion.resumen?.total_registros ?? previsualizacion.resumen?.filas ?? 0} ·
+                        Nuevos: {previsualizacion.resumen?.nuevos || 0} · Existentes en el sistema: {previsualizacion.resumen?.existentes || 0} ·
+                        Ya asociadas a la materia: {previsualizacion.resumen?.previamente_asociados || 0} ·
+                        Duplicados: {previsualizacion.resumen?.duplicados || 0} · Incorrectos: {previsualizacion.resumen?.incorrectos ?? previsualizacion.resumen?.con_errores ?? 0} ·
+                        Válidos para importar: {previsualizacion.resumen?.validos_para_importar ?? previsualizacion.resumen?.importables ?? 0}
+                      </div>
+                    </div>
+                    {previsualizacion.resumen?.importables < 1 && (
+                      <div className="alert alert-warning" role="alert">
+                        No hay filas válidas para confirmar. Corrija el CSV y vuelva a verificarlo.
+                      </div>
+                    )}
+
+                    <div className="table-responsive border rounded">
+                      <table className="table table-sm table-striped align-middle mb-0">
+                        <thead>
+                          <tr>
+                            <th>Fila</th>
+                            <th>Estudiante</th>
+                            <th>CI / SIS</th>
+                            <th>Asignatura(s)</th>
+                            <th>Resultado</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(previsualizacion.data || []).map((fila) => (
+                            <tr key={fila.fila}>
+                              <td>{fila.fila}</td>
+                              <td>{[fila.apellido, fila.nombre].filter(Boolean).join(" ") || "—"}</td>
+                              <td>{[fila.ci, fila.codigo_universitario].filter(Boolean).join(" / ") || "—"}</td>
+                              <td>{fila.asignaturas || "—"}</td>
+                              <td>
+                                <span className={`badge ${fila.estado === "NUEVO" ? "text-bg-success" : fila.estado === "EXISTENTE" ? "text-bg-primary" : fila.estado === "YA_ASOCIADO" ? "text-bg-secondary" : fila.estado === "DUPLICADO" ? "text-bg-warning" : "text-bg-danger"}`}>
+                                  {fila.estado}
+                                </span>
+                                {fila.errores?.length > 0 && (
+                                  <ul className="small text-danger mb-0 mt-1 ps-3">
+                                    {fila.errores.map((detalle, index) => <li key={index}>{detalle}</li>)}
+                                  </ul>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                          {previsualizacion.data?.length === 0 && (
+                            <tr><td colSpan="5" className="text-center text-muted py-3">El CSV no contiene filas de estudiantes.</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
 
                 {archivo && (
                   <div className="border rounded-3 p-3 mb-4 bg-light">
@@ -252,15 +404,28 @@ export default function ImportarEstudiantesModal({
                     type="button"
                     className="btn btn-outline-secondary"
                     onClick={cerrarModal}
-                    disabled={importando}
+                    disabled={importando || verificando}
                   >
                     Cerrar
                   </button>
 
                   <button
+                    type="button"
+                    className="btn btn-outline-primary"
+                    onClick={handleVerificar}
+                    disabled={!archivo || (esDocente && !idAsignatura) || verificando || importando}
+                  >
+                    {verificando ? (
+                      <><span className="spinner-border spinner-border-sm me-2"></span>Verificando...</>
+                    ) : (
+                      <><i className="bi bi-search me-2"></i>Verificar información</>
+                    )}
+                  </button>
+
+                  <button
                     type="submit"
                     className="btn btn-primary"
-                    disabled={!archivo || importando || resultado !== null}
+                    disabled={!archivo || !previsualizacion || previsualizacion.resumen?.importables < 1 || importando || verificando || resultado !== null}
                   >
                     {importando ? (
                       <>
@@ -269,8 +434,8 @@ export default function ImportarEstudiantesModal({
                       </>
                     ) : (
                       <>
-                        <i className="bi bi-upload me-2"></i>
-                        Importar estudiantes
+                        <i className="bi bi-check2-circle me-2"></i>
+                        Confirmar importación
                       </>
                     )}
                   </button>

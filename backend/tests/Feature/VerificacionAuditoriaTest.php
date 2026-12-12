@@ -80,6 +80,7 @@ class VerificacionAuditoriaTest extends TestCase
             'correo'               => 'valeria.rojas@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudiante);
 
         // 4. Examen
         $this->examen = Examen::create([
@@ -101,6 +102,8 @@ class VerificacionAuditoriaTest extends TestCase
 
         // 5. Token QR válido
         $this->validQrToken = $this->qrService->generar($this->estudiante);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen);
     }
 
     /**
@@ -251,10 +254,11 @@ class VerificacionAuditoriaTest extends TestCase
     }
 
     /**
-     * 2c. Verificación fallida por examen inexistente registra estudiante identificado.
+     * 2c. Un controlador no recibe datos de verificación para un examen no asignado.
      */
     public function test_verificacion_fallida_examen_inexistente_registra_estudiante_en_auditoria(): void
     {
+        $auditoriasAntes = AuditLog::count();
         $response = $this->withHeaders([
             'Authorization' => "Bearer {$this->controlToken}",
             'Accept'        => 'application/json',
@@ -263,17 +267,8 @@ class VerificacionAuditoriaTest extends TestCase
             'examen_id' => 999999,
         ]);
 
-        $response->assertStatus(404)
-            ->assertJson([
-                'code' => 'EXAMEN_NO_ENCONTRADO',
-            ]);
-
-        $log = AuditLog::latest('id_audit_log')->first();
-        $this->assertNotNull($log);
-        $this->assertSame('EXAMEN_NO_ENCONTRADO', $log->informacion['resultado']);
-        // Estudiante SÍ fue identificado previamente
-        $this->assertSame($this->estudiante->id_estudiante, $log->informacion['estudiante_id']);
-        $this->assertSame(999999, $log->informacion['examen_id']);
+        $response->assertForbidden()->assertJsonPath('code', 'CONTROL_NO_ASIGNADO');
+        $this->assertSame($auditoriasAntes, AuditLog::count());
     }
 
     /**

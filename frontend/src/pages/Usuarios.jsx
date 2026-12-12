@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import api from "../services/api";
 import EditarUsuarioModal from "../components/usuarios/EditarUsuarioModal";
 import NuevoUsuarioModal from "../components/NuevoUsuarioModal";
@@ -29,10 +30,28 @@ export default function Usuarios() {
   const [buscar, setBuscar] = useState("");
   const [filtroRol, setFiltroRol] = useState("");
   const [rolesDisponibles, setRolesDisponibles] = useState([]);
+  const [facultades, setFacultades] = useState([]);
+  const [carreras, setCarreras] = useState([]);
+  const [asignaturas, setAsignaturas] = useState([]);
+  const [idFacultad, setIdFacultad] = useState("");
+  const [idCarrera, setIdCarrera] = useState("");
+  const [idAsignatura, setIdAsignatura] = useState("");
+  const [cargandoCarreras, setCargandoCarreras] = useState(false);
+  const [cargandoAsignaturas, setCargandoAsignaturas] = useState(false);
 
   const [buscarDebounced, setBuscarDebounced] = useState("");
   const solicitudActual = useRef(0);
   const [recargarUsuarios, setRecargarUsuarios] = useState(0);
+  const idRolDocente = rolesDisponibles.find((rol) => rol.nombre === "DOCENTE")?.id_rol;
+  const mostrarFiltrosAcademicos = Boolean(idRolDocente) && String(filtroRol) === String(idRolDocente);
+
+  const paramsReporteDocentes = new URLSearchParams();
+  if (idFacultad) paramsReporteDocentes.set("id_facultad", idFacultad);
+  if (idCarrera) paramsReporteDocentes.set("id_carrera", idCarrera);
+  if (idAsignatura) paramsReporteDocentes.set("id_asignatura", idAsignatura);
+  if (buscar.trim()) paramsReporteDocentes.set("buscar", buscar.trim());
+  const filtrosReporteDocentes = paramsReporteDocentes.toString();
+  const rutaReporteDocentes = `/reportes/docentes${filtrosReporteDocentes ? `?${filtrosReporteDocentes}` : ""}`;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -43,6 +62,60 @@ export default function Usuarios() {
       });
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get('/facultades', { signal: controller.signal })
+      .then(({ data }) => setFacultades(Array.isArray(data) ? data : []))
+      .catch(() => {
+        if (!controller.signal.aborted) setFacultades([]);
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!mostrarFiltrosAcademicos || !idFacultad) {
+      setCarreras([]);
+      setCargandoCarreras(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setCargandoCarreras(true);
+    api.get('/carreras', { params: { id_facultad: idFacultad }, signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setCarreras(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCarreras([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCargandoCarreras(false);
+      });
+    return () => controller.abort();
+  }, [mostrarFiltrosAcademicos, idFacultad]);
+
+  useEffect(() => {
+    if (!mostrarFiltrosAcademicos || !idCarrera) {
+      setAsignaturas([]);
+      setCargandoAsignaturas(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setCargandoAsignaturas(true);
+    api.get('/asignaturas', { params: { id_carrera: idCarrera }, signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setAsignaturas(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAsignaturas([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCargandoAsignaturas(false);
+      });
+    return () => controller.abort();
+  }, [mostrarFiltrosAcademicos, idCarrera]);
 
   // Espera 300 ms antes de aplicar una búsqueda.
   useEffect(() => {
@@ -74,6 +147,9 @@ export default function Usuarios() {
         if (filtroRol) {
           params.append("rol", filtroRol);
         }
+        if (idFacultad) params.append("id_facultad", idFacultad);
+        if (idCarrera) params.append("id_carrera", idCarrera);
+        if (idAsignatura) params.append("id_asignatura", idAsignatura);
 
         const response = await api.get(`/usuarios?${params.toString()}`, {
           signal: controller.signal,
@@ -112,7 +188,7 @@ export default function Usuarios() {
       controller.abort();
       solicitudActual.current++;
     };
-  }, [currentPage, buscarDebounced, filtroRol, recargarUsuarios]);
+  }, [currentPage, buscarDebounced, filtroRol, idFacultad, idCarrera, idAsignatura, recargarUsuarios]);
 
   // Actualiza la lista después de registrar un usuario.
   const fetchUsuarios = () => {
@@ -199,12 +275,15 @@ export default function Usuarios() {
     }, 4000);
   };
 
-  const handleNuevoExito = () => {
+  const handleNuevoExito = (resultado) => {
     setMostrarNuevoModal(false);
-    setMensaje("Usuario registrado correctamente.");
+    setMensaje(resultado?.message || "Usuario registrado correctamente.");
     setCurrentPage(1);
     setBuscar("");
     setFiltroRol("");
+    setIdFacultad("");
+    setIdCarrera("");
+    setIdAsignatura("");
     fetchUsuarios();
 
     window.setTimeout(() => {
@@ -255,12 +334,17 @@ export default function Usuarios() {
             Administración de usuarios con acceso al sistema
           </p>
         </div>
-        <button
-          className="btn btn-primary fw-bold px-4"
-          onClick={() => setMostrarNuevoModal(true)}
-        >
-          Nuevo Usuario
-        </button>
+        <div className="d-flex flex-wrap gap-2">
+          <Link className="btn btn-outline-primary fw-bold px-4" to={rutaReporteDocentes}>
+            <i className="bi bi-file-earmark-bar-graph me-2" />Reporte de docentes
+          </Link>
+          <button
+            className="btn btn-primary fw-bold px-4"
+            onClick={() => setMostrarNuevoModal(true)}
+          >
+            Nuevo Usuario
+          </button>
+        </div>
       </div>
 
       {mensaje && (
@@ -293,7 +377,8 @@ export default function Usuarios() {
               <input
                 type="text"
                 className="form-control"
-                placeholder="Buscar por nombre, correo, usuario..."
+                placeholder="Buscar por nombre, apellido, correo o usuario..."
+                aria-label="Buscar usuarios por nombre o apellido"
                 value={buscar}
                 onChange={(e) => {
                   setBuscar(e.target.value);
@@ -304,9 +389,13 @@ export default function Usuarios() {
             <div className="col-md-4">
               <select
                 className="form-select"
+                aria-label="Filtrar por rol"
                 value={filtroRol}
                 onChange={(e) => {
                   setFiltroRol(e.target.value);
+                  setIdFacultad("");
+                  setIdCarrera("");
+                  setIdAsignatura("");
                   setCurrentPage(1);
                 }}
               >
@@ -320,6 +409,68 @@ export default function Usuarios() {
                 ))}
               </select>
             </div>
+            {mostrarFiltrosAcademicos && (
+              <>
+                <div className="col-12 col-md-4">
+                  <label htmlFor="filtro-facultad-docente" className="form-label small fw-semibold">Facultad</label>
+                  <select
+                    id="filtro-facultad-docente"
+                    className="form-select"
+                    value={idFacultad}
+                    onChange={(event) => {
+                      setIdFacultad(event.target.value);
+                      setIdCarrera("");
+                      setIdAsignatura("");
+                      setCurrentPage(1);
+                    }}
+                  >
+                    <option value="">Todas las facultades</option>
+                    {facultades.map((facultad) => (
+                      <option key={facultad.id_facultad} value={facultad.id_facultad}>{facultad.nombre}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="col-12 col-md-4">
+                  <label htmlFor="filtro-carrera-docente" className="form-label small fw-semibold">Carrera</label>
+                  <select
+                    id="filtro-carrera-docente"
+                    className="form-select"
+                    value={idCarrera}
+                    disabled={!idFacultad || cargandoCarreras}
+                    onChange={(event) => {
+                      setIdCarrera(event.target.value);
+                      setIdAsignatura("");
+                      setCurrentPage(1);
+                    }}
+                  >
+                    <option value="">Todas las carreras</option>
+                    {carreras.map((carrera) => (
+                      <option key={carrera.id_carrera} value={carrera.id_carrera}>{carrera.nombre}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="col-12 col-md-4">
+                  <label htmlFor="filtro-asignatura-docente" className="form-label small fw-semibold">Asignatura</label>
+                  <select
+                    id="filtro-asignatura-docente"
+                    className="form-select"
+                    value={idAsignatura}
+                    disabled={!idCarrera || cargandoAsignaturas}
+                    onChange={(event) => {
+                      setIdAsignatura(event.target.value);
+                      setCurrentPage(1);
+                    }}
+                  >
+                    <option value="">Todas las asignaturas</option>
+                    {asignaturas.map((asignatura) => (
+                      <option key={asignatura.id_asignatura} value={asignatura.id_asignatura}>
+                        {asignatura.codigo} - {asignatura.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>

@@ -5,6 +5,7 @@ import EditarExamenModal from '../components/examenes/EditarExamenModal';
 import AuditoriaExamenModal from '../components/examenes/AuditoriaExamenModal';
 import FichaExamenModal from '../components/examenes/FichaExamenModal';
 import NormasExamenModal from '../components/examenes/NormasExamenModal';
+import ControladoresExamenModal from '../components/examenes/ControladoresExamenModal';
 
 export default function Examenes() {
   const [examenes, setExamenes] = useState([]);
@@ -14,10 +15,12 @@ export default function Examenes() {
   const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
   const [isFichaModalOpen, setIsFichaModalOpen] = useState(false);
   const [isNormasModalOpen, setIsNormasModalOpen] = useState(false);
+  const [isControladoresModalOpen, setIsControladoresModalOpen] = useState(false);
   const [examenAEditar, setExamenAEditar] = useState(null);
   const [examenAuditando, setExamenAuditando] = useState(null);
   const [examenFicha, setExamenFicha] = useState(null);
   const [examenNormas, setExamenNormas] = useState(null);
+  const [examenControladores, setExamenControladores] = useState(null);
   const [mensaje, setMensaje] = useState(null);
   const [error, setError] = useState(null);
 
@@ -99,6 +102,11 @@ export default function Examenes() {
   const handleAbrirNormas = (examen) => {
     setExamenNormas(examen);
     setIsNormasModalOpen(true);
+  };
+
+  const handleAbrirControladores = (examen) => {
+    setExamenControladores(examen);
+    setIsControladoresModalOpen(true);
   };
 
   const handleEliminar = async (id, nombre) => {
@@ -383,6 +391,15 @@ export default function Examenes() {
                             </button>
                             <button
                               type="button"
+                              className="btn btn-outline-success"
+                              title="Gestionar controladores del examen"
+                              aria-label={`Gestionar controladores del examen ${ex.nombre}`}
+                              onClick={() => handleAbrirControladores(ex)}
+                            >
+                              <i className="bi bi-people"></i>
+                            </button>
+                            <button
+                              type="button"
                               className="btn btn-outline-info"
                               title="Ver historial de auditoría"
                               onClick={() => handleAbrirAuditoria(ex)}
@@ -484,6 +501,11 @@ export default function Examenes() {
           setIsNormasModalOpen(false);
           setExamenNormas(null);
         }}
+      />
+      <ControladoresExamenModal
+        isOpen={isControladoresModalOpen}
+        examen={examenControladores}
+        onClose={() => setIsControladoresModalOpen(false)}
       />
     </div>
   );

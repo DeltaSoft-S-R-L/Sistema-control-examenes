@@ -87,6 +87,35 @@ class Usuario extends Authenticatable
         return $this->hasMany(Ingreso::class, 'id_usuario', 'id_usuario');
     }
 
+    public function asignacionesControlador()
+    {
+        return $this->hasMany(ControladorExamen::class, 'id_usuario', 'id_usuario');
+    }
+
+    public function controladoresPropios()
+    {
+        return $this->belongsToMany(
+            self::class,
+            'docente_controlador',
+            'id_docente',
+            'id_controlador',
+            'id_usuario',
+            'id_usuario'
+        );
+    }
+
+    public function docentesPropietarios()
+    {
+        return $this->belongsToMany(
+            self::class,
+            'docente_controlador',
+            'id_controlador',
+            'id_docente',
+            'id_usuario',
+            'id_usuario'
+        );
+    }
+
     public function estudiante()
 {
     return $this->hasOne(

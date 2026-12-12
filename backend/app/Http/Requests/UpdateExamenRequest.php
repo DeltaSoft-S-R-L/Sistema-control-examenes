@@ -58,6 +58,7 @@ class UpdateExamenRequest extends FormRequest
                 'string',
                 'in:PROGRAMADO,EN_CURSO,FINALIZADO,CANCELADO,programado,en_curso,finalizado,cancelado',
             ],
+            'requiere_foto' => ['sometimes', 'boolean'],
             'id_ambiente' => [
                 'nullable',
                 'integer',
@@ -132,6 +133,17 @@ class UpdateExamenRequest extends FormRequest
                 return;
             }
 
+            $estadoNuevo = strtoupper((string) ($data['estado'] ?? $examen->estado));
+            $cambioDeProgramacion = array_key_exists('fecha', $data)
+                || array_key_exists('hora_inicio', $data)
+                || array_key_exists('duracion_minutos', $data)
+                || array_key_exists('id_ambiente', $data)
+                || array_key_exists('id_ambientes', $data)
+                || array_key_exists('estado', $data);
+            if (!$cambioDeProgramacion || in_array($estadoNuevo, ['CANCELADO', 'FINALIZADO'], true)) {
+                return;
+            }
+
             $fecha = $data['fecha']
                 ?? $examen->fecha->format('Y-m-d');
 
@@ -142,6 +154,19 @@ class UpdateExamenRequest extends FormRequest
                 ?? $examen->duracion_minutos);
 
             foreach ($ambientes as $idAmbiente) {
+                if (!TraslapeAmbienteService::estaAdministrativamenteDisponible((int) $idAmbiente)) {
+                    $validator->errors()->add(
+                        'id_ambientes',
+                        "El ambiente {$idAmbiente} está deshabilitado por mantenimiento."
+                    );
+                    $validator->errors()->add(
+                        'id_ambiente',
+                        "El ambiente {$idAmbiente} está deshabilitado por mantenimiento."
+                    );
+
+                    return;
+                }
+
                 $hayConflicto = TraslapeAmbienteService::existeConflicto(
                     $idAmbiente,
                     $fecha,

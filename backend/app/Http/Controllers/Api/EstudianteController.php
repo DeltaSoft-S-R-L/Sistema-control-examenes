@@ -8,10 +8,10 @@ use App\Models\Carrera;
 use App\Models\Estudiante;
 use App\Services\QrTokenService;
 use App\Services\CuentaEstudianteService;
-use App\Mail\BienvenidaEstudianteMail;
-use Illuminate\Support\Facades\Mail;
+use App\Services\ImportadorEstudiantesCsvService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class EstudianteController extends Controller
 {
@@ -22,7 +22,7 @@ private function esAdministrador(Request $request): bool
     return strtoupper($request->user()->rol?->nombre ?? '') === 'ADMINISTRADOR';
 }
 
-public function index(Request $request)
+    public function index(Request $request)
 {
     $usuario = $request->user();
     $rol = strtoupper($usuario->rol?->nombre ?? '');
@@ -33,7 +33,15 @@ public function index(Request $request)
         ], 403);
     }
 
-    $query = Estudiante::with(['carrera', 'asignaturas']);
+    $query = Estudiante::with([
+        'carrera',
+        'asignaturas',
+        'foto:id_foto,id_estudiante,estado_validacion',
+    ]);
+
+    if ($rol === 'ADMINISTRADOR') {
+        $query->with('usuario:id_usuario,nombre,apellido,correo,username');
+    }
 
     if ($rol === 'DOCENTE') {
         $query->whereExists(function ($subquery) use ($usuario) {
@@ -213,19 +221,6 @@ try {
     ], 422);
 }
 
-$correoEnviado = false;
-
-if ($usuarioNuevo !== null) {
-    try {
-        Mail::to($usuarioNuevo->correo)
-            ->send(new BienvenidaEstudianteMail($usuarioNuevo));
-
-        $correoEnviado = true;
-    } catch (\Throwable $e) {
-        report($e);
-    }
-}
-
 $estudiante->refresh()->load([
     'carrera',
     'asignaturas',
@@ -234,398 +229,73 @@ $estudiante->refresh()->load([
 return response()->json([
     'estudiante' => $estudiante,
     'cuenta_creada' => $usuarioNuevo !== null,
-    'correo_enviado' => $correoEnviado,
 ], 201);
 
     }
 
-    public function importar(Request $request)
-{
+    public function verificarImportacion(Request $request, ImportadorEstudiantesCsvService $importador)
+    {
+        $usuario = $request->user();
+        $rol = strtoupper($usuario->rol?->nombre ?? '');
 
-$usuario = $request->user();
-$rol = strtoupper($usuario->rol?->nombre ?? '');
-
-if (!in_array($rol, ['ADMINISTRADOR', 'DOCENTE'], true)) {
-    return response()->json([
-        'message' => 'No tienes permiso para importar estudiantes.'
-    ], 403);
-}
-
-    $request->validate([
-        'archivo' => 'required|file|mimes:csv,txt|max:2048',
-    ]);
-
-    $archivo = $request->file('archivo');
-    $handle = fopen($archivo->getRealPath(), 'r');
-
-    if ($handle === false) {
-        return response()->json([
-            'message' => 'No se pudo leer el archivo CSV.',
-        ], 422);
-    }
-
-    // Detectar automáticamente si el CSV usa coma (,) o punto y coma (;).
-    $primeraLinea = fgets($handle);
-
-    if ($primeraLinea === false) {
-        fclose($handle);
-
-        return response()->json([
-            'message' => 'El archivo CSV está vacío.',
-        ], 422);
-    }
-
-    $cantidadComas = substr_count($primeraLinea, ',');
-    $cantidadPuntoComas = substr_count($primeraLinea, ';');
-
-    $delimitador = $cantidadPuntoComas > $cantidadComas ? ';' : ',';
-
-    rewind($handle);
-
-    $encabezados = fgetcsv(
-        $handle,
-        null,
-        $delimitador,
-        '"',
-        '\\'
-    );
-
-    if (!$encabezados) {
-        fclose($handle);
-
-        return response()->json([
-            'message' => 'El archivo CSV está vacío.',
-        ], 422);
-    }
-
-    $encabezados = array_map('trim', $encabezados);
-
-    $encabezados[0] = preg_replace(
-        '/^\xEF\xBB\xBF/',
-        '',
-        $encabezados[0]
-    );
-
-    while (
-        count($encabezados) > 0 &&
-        trim((string) end($encabezados)) === ''
-    ) {
-        array_pop($encabezados);
-    }
-
-    $columnasEsperadas = [
-        'ci',
-        'codigo_universitario',
-        'nombre',
-        'apellido',
-        'correo',
-        'estado',
-        'carrera',
-        'asignaturas',
-    ];
-
-    if ($encabezados !== $columnasEsperadas) {
-        fclose($handle);
-
-        return response()->json([
-            'message' => 'El formato del archivo CSV no es válido.',
-            'columnas_esperadas' => $columnasEsperadas,
-        ], 422);
-    }
-
-    $importados = 0;
-    $errores = [];
-    $fila = 1;
-
-    while (
-        ($datos = fgetcsv(
-            $handle,
-            null,
-            $delimitador,
-            '"',
-            '\\'
-        )) !== false
-    ) {
-        $fila++;
-
-        while (
-            count($datos) > 0 &&
-            trim((string) end($datos)) === ''
-        ) {
-            array_pop($datos);
+        if (!in_array($rol, ['ADMINISTRADOR', 'DOCENTE'], true)) {
+            return response()->json(['message' => 'No tienes permiso para importar estudiantes.'], 403);
         }
 
-        // Ignorar filas completamente vacías.
-        if (
-            count(array_filter(
-                $datos,
-                fn ($valor) => trim((string) $valor) !== ''
-            )) === 0
-        ) {
-            continue;
-        }
-
-        if (count($datos) !== count($columnasEsperadas)) {
-            $errores[] = [
-                'fila' => $fila,
-                'mensaje' => 'La cantidad de columnas no es válida.',
-            ];
-
-            continue;
-        }
-
-        $datos = array_map(function ($valor) {
-            $valor = trim($valor);
-
-            if (!mb_check_encoding($valor, 'UTF-8')) {
-                $valor = mb_convert_encoding(
-                    $valor,
-                    'UTF-8',
-                    'Windows-1252'
-                );
-            }
-
-            return $valor;
-        }, $datos);
-
-        $estudiante = array_combine(
-            $columnasEsperadas,
-            $datos
-        );
-
-        $estudiante['estado'] = strtoupper(
-            $estudiante['estado']
-        );
-
-        $validator = validator($estudiante, [
-            'ci' => 'required|string|max:20',
-            'codigo_universitario' => 'required|string|max:50',
-            'nombre' => 'required|string|max:100',
-            'apellido' => 'required|string|max:100',
-            'correo' => 'required|email|max:150',
-            'estado' => 'required|in:ACTIVO,INACTIVO',
-            'carrera' => 'required|string|max:30',
-            'asignaturas' => 'required|string',
+        $datos = $request->validate([
+            'archivo' => ['required', 'file', 'mimes:csv,txt', 'max:2048'],
+            'id_asignatura' => [
+                Rule::requiredIf(fn () => $rol === 'DOCENTE'),
+                'nullable',
+                'integer',
+                'exists:asignatura,id_asignatura',
+            ],
         ]);
 
-        if ($validator->fails()) {
-            $errores[] = [
-                'fila' => $fila,
-                'mensaje' => $validator->errors()->first(),
-            ];
-
-            continue;
-        }
-
-        // Buscar la carrera por su código.
-        $carrera = Carrera::where(
-            'codigo',
-            $estudiante['carrera']
-        )->first();
-
-        if (!$carrera) {
-            $errores[] = [
-                'fila' => $fila,
-                'mensaje' => "La carrera {$estudiante['carrera']} no existe.",
-            ];
-
-            continue;
-        }
-
-        // Las asignaturas se escriben separadas por |.
-        $codigosAsignaturas = array_values(array_unique(
-            array_filter(
-                array_map(
-                    'trim',
-                    explode('|', $estudiante['asignaturas'])
-                )
-            )
-        ));
-
-        if (count($codigosAsignaturas) === 0) {
-            $errores[] = [
-                'fila' => $fila,
-                'mensaje' => 'Debe indicar al menos una asignatura.',
-            ];
-
-            continue;
-        }
-
-        $asignaturas = Asignatura::whereIn(
-    'codigo',
-    $codigosAsignaturas
-    )
-    ->whereHas('carreras', function ($query) use ($carrera) {
-        $query->where('carrera.id_carrera', $carrera->id_carrera);
-    })
-    ->get();
-
-        if ($asignaturas->count() !== count($codigosAsignaturas)) {
-            $codigosEncontrados = $asignaturas
-                ->pluck('codigo')
-                ->all();
-
-            $codigosNoEncontrados = array_values(
-                array_diff(
-                    $codigosAsignaturas,
-                    $codigosEncontrados
-                )
-            );
-
-            $errores[] = [
-    'fila' => $fila,
-    'mensaje' => 'Las siguientes asignaturas no existen o no pertenecen a la carrera ' .
-        $carrera->codigo . ': ' .
-        implode(', ', $codigosNoEncontrados) . '.',
-];
-
-            continue;
-        }
-
-
-if ($rol === 'DOCENTE') {
-    $idsAsignaturas = $asignaturas
-        ->pluck('id_asignatura')
-        ->all();
-
-    $cantidadAutorizada = DB::table('docente_asignatura')
-        ->where('id_usuario', $usuario->id_usuario)
-        ->where('id_carrera', $carrera->id_carrera)
-        ->whereIn('id_asignatura', $idsAsignaturas)
-        ->distinct()
-        ->count('id_asignatura');
-
-    if ($cantidadAutorizada !== count($idsAsignaturas)) {
-        $errores[] = [
-            'fila' => $fila,
-            'mensaje' => 'No tienes autorización para importar estudiantes en una o más materias de esta carrera.',
-        ];
-
-        continue;
-    }
-}
-
-
-$porCi = Estudiante::where('ci', $estudiante['ci'])->first();
-
-$porCodigo = Estudiante::where(
-    'codigo_universitario',
-    $estudiante['codigo_universitario']
-)->first();
-
-// Si CI y código apuntan a personas diferentes, rechazar.
-if (
-    $porCi &&
-    $porCodigo &&
-    $porCi->id_estudiante !== $porCodigo->id_estudiante
-) {
-    $errores[] = [
-        'fila' => $fila,
-        'mensaje' => 'El CI y el código universitario pertenecen a estudiantes diferentes.',
-    ];
-
-    continue;
-}
-
-// Si existe por un identificador, ambos deben coincidir.
-$estudianteExistente = $porCi ?? $porCodigo;
-
-if (
-    $estudianteExistente &&
-    (
-        $estudianteExistente->ci !== $estudiante['ci'] ||
-        $estudianteExistente->codigo_universitario !== $estudiante['codigo_universitario']
-    )
-) {
-    $errores[] = [
-        'fila' => $fila,
-        'mensaje' => 'El CI o el código universitario no coincide con el estudiante registrado.',
-    ];
-
-    continue;
-}
-
-// No agregar materias de otra carrera al estudiante existente.
-if (
-    $estudianteExistente &&
-    (int) $estudianteExistente->id_carrera !== (int) $carrera->id_carrera
-) {
-    $errores[] = [
-        'fila' => $fila,
-        'mensaje' => 'La carrera del CSV no coincide con la carrera registrada del estudiante.',
-    ];
-
-    continue;
-}
-
-
-try {
-    $usuarioParaActivar = DB::transaction(function () use (
-        $estudianteExistente,
-        $estudiante,
-        $carrera,
-        $asignaturas
-    ) {
-        if ($estudianteExistente) {
-            // Conservar los datos académicos existentes.
-            $estudianteGuardado = $estudianteExistente;
-        } else {
-            $estudianteGuardado = Estudiante::create([
-                'ci' => $estudiante['ci'],
-                'codigo_universitario' => $estudiante['codigo_universitario'],
-                'nombre' => $estudiante['nombre'],
-                'apellido' => $estudiante['apellido'],
-                'id_carrera' => $carrera->id_carrera,
-                'correo' => trim($estudiante['correo']),
-                'estado' => $estudiante['estado'],
-            ]);
-        }
-
-        // Agregar materias sin eliminar las anteriores.
-        $estudianteGuardado->asignaturas()->syncWithoutDetaching(
-            $asignaturas->pluck('id_asignatura')->all()
+        $resultado = $importador->verificar(
+            $datos['archivo'],
+            $usuario,
+            isset($datos['id_asignatura']) ? (int) $datos['id_asignatura'] : null
         );
 
-        // El servicio evita crear cuentas duplicadas.
-        return app(CuentaEstudianteService::class)
-            ->crearCuenta($estudianteGuardado);
-    });
+        if (isset($resultado['error'])) {
+            return response()->json($resultado['body'], $resultado['status']);
+        }
 
-    // El registro académico ya está confirmado.
-    $importados++;
-
-    // Enviar el correo estudiantil fuera de la transacción.
-if ($usuarioParaActivar !== null) {
-    try {
-        Mail::to($usuarioParaActivar->correo)
-            ->send(new BienvenidaEstudianteMail($usuarioParaActivar));
-    } catch (\Throwable $e) {
-        report($e);
-
-        // El estudiante y su cuenta permanecen registrados.
-    }
-}
-} catch (\Throwable $e) {
-    report($e);
-
-    $errores[] = [
-        'fila' => $fila,
-        'mensaje' => 'No se pudo guardar el estudiante y sus materias.',
-    ];
-}
-
-
-
+        return response()->json($resultado);
     }
 
-    fclose($handle);
+    public function importar(Request $request, ImportadorEstudiantesCsvService $importador)
+    {
+        $usuario = $request->user();
+        $rol = strtoupper($usuario->rol?->nombre ?? '');
 
-    return response()->json([
-        'message' => 'Proceso de importación finalizado.',
-        'importados' => $importados,
-        'errores' => $errores,
-    ]);
-}
+        if (!in_array($rol, ['ADMINISTRADOR', 'DOCENTE'], true)) {
+            return response()->json(['message' => 'No tienes permiso para importar estudiantes.'], 403);
+        }
+
+        $datos = $request->validate([
+            'archivo' => ['required', 'file', 'mimes:csv,txt', 'max:2048'],
+            'id_asignatura' => [
+                Rule::requiredIf(fn () => $rol === 'DOCENTE'),
+                'nullable',
+                'integer',
+                'exists:asignatura,id_asignatura',
+            ],
+        ]);
+
+        $resultado = $importador->importar(
+            $datos['archivo'],
+            $usuario,
+            isset($datos['id_asignatura']) ? (int) $datos['id_asignatura'] : null
+        );
+
+        if (isset($resultado['error'])) {
+            return response()->json($resultado['body'], $resultado['status']);
+        }
+
+        return response()->json($resultado);
+    }
 
 
 public function show(Request $request, string $id)
@@ -848,6 +518,13 @@ public function destroy(Request $request, string $id)
             return response()->json([
                 'message' => 'Estudiante no encontrado.',
             ], 404);
+        }
+
+        if (!$estudiante->tieneFotoValida()) {
+            return response()->json([
+                'code' => 'FOTO_OBLIGATORIA',
+                'message' => 'El estudiante debe registrar una fotografía válida antes de generar su código QR.',
+            ], 409);
         }
 
         $svg = $qrService->generarSvg($estudiante);

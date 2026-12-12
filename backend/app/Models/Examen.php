@@ -23,10 +23,16 @@ class Examen extends Model
         'duracion_minutos',
         'descripcion',
         'estado',
+        'requiere_foto',
     ];
 
     protected $casts = [
         'fecha' => 'date',
+        'requiere_foto' => 'boolean',
+    ];
+
+    protected $attributes = [
+        'requiere_foto' => false,
     ];
 
     public function asignatura()
@@ -37,6 +43,11 @@ class Examen extends Model
     public function asignacionesAmbiente()
     {
         return $this->hasMany(AsignacionAmbiente::class, 'id_examen', 'id_examen');
+    }
+
+    public function asignacionesControlador()
+    {
+        return $this->hasMany(ControladorExamen::class, 'id_examen', 'id_examen');
     }
 
     public function habilitaciones()

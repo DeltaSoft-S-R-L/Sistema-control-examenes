@@ -13,19 +13,49 @@ use Illuminate\Validation\ValidationException;
 use App\Http\Resources\MotivoInhabilitacionResource;
 use App\Models\Examen;
 use App\Services\AuditService;
+use App\Services\ControladorAccesoService;
 use Illuminate\Support\Carbon;
 
 class HabilitacionController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Habilitacion::with(['estudiante', 'examen']);
+        $datos = $request->validate([
+            'id_examen' => ['required', 'integer', 'exists:examen,id_examen'],
+            'estado' => ['nullable', 'string', 'in:HABILITADO,NO_HABILITADO'],
+        ]);
+        $usuario = $request->user();
+        $idExamen = (int) $datos['id_examen'];
+        $tieneMateriaDelExamen = DB::table('docente_asignatura as da')
+            ->join('examen as ex', 'ex.id_asignatura', '=', 'da.id_asignatura')
+            ->where('da.id_usuario', $usuario->id_usuario)
+            ->where('ex.id_examen', $idExamen)
+            ->exists();
 
-        if ($request->has('id_examen')) {
-            $query->where('id_examen', $request->id_examen);
+        if (!$tieneMateriaDelExamen) {
+            return response()->json(['message' => 'No tiene permisos para consultar las habilitaciones de este examen.'], 403);
         }
-        if ($request->has('estado')) {
-            $query->where('estado', $request->estado);
+
+        $query = Habilitacion::with([
+            'estudiante.foto:id_foto,id_estudiante,estado_validacion',
+            'estudiante.carrera',
+            'examen',
+            'asignacionAmbiente.ambiente',
+        ])
+            ->where('id_examen', $idExamen)
+            ->whereHas('estudiante', function ($estudiantes) use ($usuario) {
+                $estudiantes->whereExists(function ($subquery) use ($usuario) {
+                    $subquery->selectRaw('1')
+                        ->from('docente_asignatura as da')
+                        ->join('examen as ex', 'ex.id_asignatura', '=', 'da.id_asignatura')
+                        ->whereColumn('da.id_carrera', 'estudiante.id_carrera')
+                        ->whereColumn('ex.id_examen', 'habilitacion.id_examen')
+                        ->where('da.id_usuario', $usuario->id_usuario);
+                });
+            });
+
+        if (!empty($datos['estado'])) {
+            $query->where('estado', $datos['estado']);
         }
 
         $perPage = min(max($request->integer('per_page', 20), 1), 1000);
@@ -133,9 +163,25 @@ class HabilitacionController extends Controller
         ], 201);
     }
 
-    public function show(string $id)
+    public function show(Request $request, string $id)
     {
-        return response()->json(Habilitacion::with(['estudiante', 'examen', 'reglasIndividuales'])->findOrFail($id));
+        $habilitacion = Habilitacion::with([
+            'estudiante',
+            'examen',
+            'reglasIndividuales',
+        ])->findOrFail($id);
+
+        abort_unless(
+            $this->puedeGestionarEstudiante(
+                $request->user(),
+                (int) $habilitacion->id_examen,
+                (int) $habilitacion->id_estudiante
+            ),
+            403,
+            'No puede consultar habilitaciones fuera de sus materias y carreras asignadas.'
+        );
+
+        return response()->json($habilitacion);
     }
 
     public function autorizarExcepcion(Request $request, string $id)
@@ -308,7 +354,12 @@ class HabilitacionController extends Controller
      * Consulta el estado y motivo de inhabilitación de un estudiante en un examen (HAB-02).
      * Resuelve en exactamente 1 sola consulta SQL incluyendo los datos del usuario que inhabilitó.
      */
-    public function consultarMotivo(string $examen, string $estudiante): \Illuminate\Http\JsonResponse
+    public function consultarMotivo(
+        Request $request,
+        string $examen,
+        string $estudiante,
+        ControladorAccesoService $controladorAcceso
+    ): \Illuminate\Http\JsonResponse
     {
         $habilitacion = Habilitacion::query()
             ->select([
@@ -325,6 +376,15 @@ class HabilitacionController extends Controller
             return response()->json([
                 'message' => 'El estudiante no se encuentra registrado en este examen.',
             ], 404);
+        }
+
+        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+            && !$controladorAcceso->puedeAccederAmbiente(
+                (int) $request->user()->id_usuario,
+                (int) $habilitacion->id_examen,
+                (int) $habilitacion->id_asignacion_ambiente
+            )) {
+            return response()->json(['message' => 'No tiene permisos para consultar al estudiante en este ambiente.'], 403);
         }
 
         $estaHabilitado = strtoupper((string) $habilitacion->estado) === 'HABILITADO';
@@ -361,4 +421,5 @@ class HabilitacionController extends Controller
             'inhabilitado_at'  => $motivoData['inhabilitado_at'],
         ], 200);
     }
+
 }

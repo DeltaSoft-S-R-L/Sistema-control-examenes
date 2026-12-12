@@ -140,6 +140,7 @@ class VerificacionRbacMatrixTest extends TestCase
             'correo'               => 'santiago.paz@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudiante);
 
         // 5. Examen
         $this->examen = Examen::create([
@@ -162,6 +163,8 @@ class VerificacionRbacMatrixTest extends TestCase
         // 6. Token QR firmado
         $qrService = app(QrTokenService::class);
         $this->validQrToken = $qrService->generar($this->estudiante);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen);
     }
 
     /*
@@ -495,6 +498,7 @@ class VerificacionRbacMatrixTest extends TestCase
             '/api/ingresos',
             '/api/incidencias',
             '/api/reportes/examenes',
+            '/api/reportes/general?categoria=asistencia',
             "/api/reportes/examenes/{$this->examen->id_examen}/asistencia",
             "/api/reportes/examenes/{$this->examen->id_examen}/intentos",
         ] as $path) {

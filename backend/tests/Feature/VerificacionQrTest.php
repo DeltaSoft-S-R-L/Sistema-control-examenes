@@ -6,6 +6,7 @@ use App\Models\Asignatura;
 use App\Models\Carrera;
 use App\Models\Estudiante;
 use App\Models\Examen;
+use App\Models\EstudianteFoto;
 use App\Models\Facultad;
 use App\Models\Habilitacion;
 use App\Models\Ingreso;
@@ -79,6 +80,13 @@ class VerificacionQrTest extends TestCase
             'estado'               => 'ACTIVO',
         ]);
 
+        EstudianteFoto::create([
+            'id_estudiante' => $this->estudiante->id_estudiante,
+            'cloudinary_public_id' => 'tests/foto-estudiante-aprobada',
+            'cloudinary_type' => 'local',
+            'estado_validacion' => 'aprobada',
+        ]);
+
         // Examen
         $this->examen = Examen::create([
             'id_asignatura'    => $asignatura->id_asignatura,
@@ -99,6 +107,8 @@ class VerificacionQrTest extends TestCase
 
         // Token QR válido para el estudiante
         $this->validToken = $this->qrService->generar($this->estudiante);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen);
     }
 
     /**
@@ -137,6 +147,45 @@ class VerificacionQrTest extends TestCase
 
         // Criterio de No-Persistencia: No debe registrar ingresos ni tocar tablas de dominio
         $this->assertSame($conteoIngresosPrevio, Ingreso::count());
+    }
+
+    public function test_verificacion_por_qr_rechaza_habilitacion_revocada_despues_de_emitir_el_token(): void
+    {
+        Habilitacion::where('id_estudiante', $this->estudiante->id_estudiante)
+            ->where('id_examen', $this->examen->id_examen)
+            ->update([
+                'estado' => 'NO_HABILITADO',
+                'motivo_detalle' => 'La autorización fue revocada.',
+            ]);
+
+        $response = $this->withHeaders([
+            'Authorization' => "Bearer {$this->controlToken}",
+            'Accept' => 'application/json',
+        ])->postJson('/api/verificaciones/qr', [
+            'token' => $this->validToken,
+            'examen_id' => $this->examen->id_examen,
+        ]);
+
+        $response->assertForbidden()
+            ->assertJsonPath('code', 'NO_HABILITADO')
+            ->assertJsonPath('estado_habilitacion', 'NO_HABILITADO')
+            ->assertJsonPath('motivo', 'La autorización fue revocada.');
+    }
+
+    public function test_verificacion_por_qr_rechaza_estudiante_sin_foto_valida(): void
+    {
+        EstudianteFoto::where('id_estudiante', $this->estudiante->id_estudiante)->delete();
+
+        $response = $this->withHeaders([
+            'Authorization' => "Bearer {$this->controlToken}",
+            'Accept' => 'application/json',
+        ])->postJson('/api/verificaciones/qr', [
+            'token' => $this->validToken,
+            'examen_id' => $this->examen->id_examen,
+        ]);
+
+        $response->assertStatus(409)
+            ->assertJsonPath('code', 'FOTO_OBLIGATORIA');
     }
 
     /**
@@ -263,7 +312,7 @@ class VerificacionQrTest extends TestCase
     }
 
     /**
-     * 7. Examen no encontrado retorna 404 EXAMEN_NO_ENCONTRADO.
+     * 7. Un controlador no consulta exámenes fuera de su asignación.
      */
     public function test_examen_inexistente_retorna_404_examen_no_encontrado(): void
     {
@@ -275,11 +324,7 @@ class VerificacionQrTest extends TestCase
             'examen_id' => 888888,
         ]);
 
-        $response->assertStatus(404)
-            ->assertJson([
-                'code'  => 'EXAMEN_NO_ENCONTRADO',
-                'error' => 'EXAMEN_NO_ENCONTRADO',
-            ]);
+        $response->assertForbidden()->assertJsonPath('code', 'CONTROL_NO_ASIGNADO');
     }
 
     /**

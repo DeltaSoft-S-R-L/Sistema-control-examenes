@@ -125,12 +125,16 @@ class Ing03DobleIngresoTest extends TestCase
             'correo'               => 'ana.torres@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteHabilitado);
 
         $this->habilitacionValida = Habilitacion::create([
             'id_estudiante' => $this->estudianteHabilitado->id_estudiante,
             'id_examen'     => $this->examen->id_examen,
             'estado'        => 'HABILITADO',
         ]);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen, $this->asignacionAmbienteA);
+        $this->asignarControladorDePrueba($this->controlUser, $this->examen, $this->asignacionAmbienteB);
     }
 
     /**
@@ -376,6 +380,7 @@ class Ing03DobleIngresoTest extends TestCase
             'id_examen'   => $examen2->id_examen,
             'id_ambiente' => $this->ambienteA->id_ambiente,
         ]);
+        $this->asignarControladorDePrueba($this->controlUser, $examen2, $asignacionAmbienteExamen2);
 
         $habilitacionExamen2 = Habilitacion::create([
             'id_estudiante' => $this->estudianteHabilitado->id_estudiante,

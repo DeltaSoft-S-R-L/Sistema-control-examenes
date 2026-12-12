@@ -14,13 +14,48 @@ vi.mock('../services/api', () => ({
   },
 }));
 
-vi.mock('../components/estudiantes/FotoEstudiante', () => ({
-  default: () => <div data-testid="foto-estudiante-mock">FotoEstudiante</div>,
-}));
+vi.mock('../components/estudiantes/FotoEstudiante', async () => {
+  const React = await import('react');
+  return {
+    default: function FotoEstudianteMock({ onFotoActualizada }) {
+      const [estadoFoto, setEstadoFoto] = React.useState(null);
+
+      React.useEffect(() => {
+        mockGet('/estudiante/foto').then(({ data }) => {
+          setEstadoFoto(data);
+          onFotoActualizada(data);
+        });
+      }, [onFotoActualizada]);
+
+      const registrarFoto = () => {
+        const fotoAprobada = {
+          tiene_foto: true,
+          foto_valida: true,
+          estado_validacion: 'aprobada',
+        };
+        setEstadoFoto(fotoAprobada);
+        onFotoActualizada(fotoAprobada);
+      };
+
+      return (
+        <div data-testid="foto-estudiante-mock">
+          FotoEstudiante
+          {estadoFoto?.foto_valida !== true && (
+            <>
+              <p role="status">Debes registrar una fotografía válida para acceder a tu código QR.</p>
+              <button type="button" onClick={registrarFoto}>Registrar fotografía</button>
+            </>
+          )}
+        </div>
+      );
+    },
+  };
+});
 
 import DashboardEstudiante from '../pages/DashboardEstudiante';
 
 describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
+  let fotoMock;
   const perfilMock = {
     id_estudiante: 1,
     nombre: 'Valentina',
@@ -103,12 +138,20 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    fotoMock = {
+      tiene_foto: true,
+      foto_valida: true,
+      estado_validacion: 'aprobada',
+    };
     mockGet.mockImplementation((path) => {
       if (path === '/estudiante/perfil') {
         return Promise.resolve({ data: perfilMock });
       }
       if (path === '/estudiante/qr') {
         return Promise.resolve({ data: qrMock });
+      }
+      if (path === '/estudiante/foto') {
+        return Promise.resolve({ data: fotoMock });
       }
       if (path === '/estudiante/examenes') {
         return Promise.resolve({ data: examenesMock });
@@ -146,25 +189,47 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
     expect(screen.getByText('HABILITADO')).toBeInTheDocument();
   });
 
-  it('muestra el código QR personal y permite su descarga', async () => {
-    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-    const createObjectUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:qr-svg');
+  it('genera y muestra el QR del examen seleccionado', async () => {
+    render(<DashboardEstudiante />);
+
+    await screen.findByText('Parcial TIS Sprint 4');
+    expect(mockGet).not.toHaveBeenCalledWith('/estudiante/qr');
+
+    fireEvent.click(screen.getByTestId('btn-ver-qr-10'));
+
+    expect(await screen.findByText(/QR de Acceso - Parcial TIS Sprint 4/i)).toBeInTheDocument();
+    expect(document.querySelector('.qr-svg-contenedor')).toBeInTheDocument();
+    expect(mockGet).toHaveBeenCalledWith('/estudiante/qr', {
+      params: { examen_id: 10 },
+    });
+  });
+
+  it('mantiene oculto el botón sin foto válida y lo habilita al registrar la foto', async () => {
+    fotoMock = {
+      tiene_foto: false,
+      foto_valida: false,
+      estado_validacion: null,
+    };
 
     render(<DashboardEstudiante />);
 
-    expect(await screen.findByText('Mi código QR de identificación')).toBeInTheDocument();
-    expect(document.querySelector('.qr-svg-contenedor')).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Debes registrar una fotografía válida para acceder a tu código QR.',
+    );
+    await waitFor(() => {
+      expect(mockGet).not.toHaveBeenCalledWith('/estudiante/qr');
+    });
+    expect(screen.queryByTestId('btn-ver-qr-10')).not.toBeInTheDocument();
 
-    const botonDescargar = screen.getByRole('button', { name: /Descargar mi QR/i });
-    expect(botonDescargar).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar fotografía' }));
 
-    fireEvent.click(botonDescargar);
-
-    expect(createObjectUrlSpy).toHaveBeenCalled();
-    expect(revokeSpy).toHaveBeenCalled();
-
-    createObjectUrlSpy.mockRestore();
-    revokeSpy.mockRestore();
+    expect(screen.getByTestId('btn-ver-qr-10')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('btn-ver-qr-10'));
+    await waitFor(() => {
+      expect(mockGet).toHaveBeenCalledWith('/estudiante/qr', {
+        params: { examen_id: 10 },
+      });
+    });
   });
 
   it('muestra estados claros cuando el estudiante no tiene datos académicos', async () => {
@@ -181,6 +246,9 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
       }
       if (path === '/estudiante/qr') {
         return Promise.resolve({ data: qrMock });
+      }
+      if (path === '/estudiante/foto') {
+        return Promise.resolve({ data: fotoMock });
       }
       if (path === '/estudiante/examenes') {
         return Promise.resolve({ data: examenesVaciosMock });
@@ -220,7 +288,7 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
     expect(screen.getByRole('button', { name: /Volver al inicio de sesión/i })).toBeInTheDocument();
   });
 
-  it('muestra mensaje de error cuando no se puede generar o cargar el código QR', async () => {
+  it('muestra el motivo si falla la generación del QR para el examen', async () => {
     mockGet.mockImplementation((path) => {
       if (path === '/estudiante/perfil') {
         return Promise.resolve({ data: perfilMock });
@@ -233,6 +301,9 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
           },
         });
       }
+      if (path === '/estudiante/foto') {
+        return Promise.resolve({ data: fotoMock });
+      }
       if (path === '/estudiante/examenes') {
         return Promise.resolve({ data: examenesMock });
       }
@@ -241,8 +312,10 @@ describe('DashboardEstudiante - Validación rol Estudiante (#218)', () => {
 
     render(<DashboardEstudiante />);
 
+    await screen.findByText('Parcial TIS Sprint 4');
+    fireEvent.click(screen.getByTestId('btn-ver-qr-10'));
+
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo generar el código QR.');
-    expect(screen.queryByRole('button', { name: /Descargar mi QR/i })).not.toBeInTheDocument();
   });
 
   it('cierra sesión y limpia almacenamiento local', async () => {

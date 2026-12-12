@@ -107,4 +107,10 @@ public function foto()
         'id_estudiante'
     );
 }
+
+    public function tieneFotoValida(): bool
+    {
+        return $this->foto !== null
+            && strtolower(trim((string) $this->foto->estado_validacion)) === 'aprobada';
+    }
 }

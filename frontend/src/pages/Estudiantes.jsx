@@ -331,7 +331,7 @@ export default function Estudiantes() {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="6" className="text-center py-5">
+                    <td colSpan={8} className="text-center py-5">
                       <div className="spinner-border spinner-border-sm text-primary me-2"></div>
                       Cargando estudiantes...
                     </td>
@@ -475,6 +475,9 @@ export default function Estudiantes() {
         mostrar={mostrarModal}
         onCerrar={() => setMostrarModal(false)}
         onImportado={handleImportado}
+        esDocente={!esAdministrador}
+        materias={materiasDocente}
+        cargandoMaterias={cargandoMaterias}
       />
 
       {/* Modal para editar estudiantes */}

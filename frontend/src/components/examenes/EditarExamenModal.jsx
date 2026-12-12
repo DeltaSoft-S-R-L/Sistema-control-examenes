@@ -11,6 +11,7 @@ export default function EditarExamenModal({ isOpen, examen, onClose, onSuccess }
     id_ambiente: '',
     descripcion: '',
     estado: 'PROGRAMADO',
+    requiere_foto: false,
   });
 
   const [asignaturas, setAsignaturas] = useState([]);
@@ -49,6 +50,7 @@ export default function EditarExamenModal({ isOpen, examen, onClose, onSuccess }
         id_ambientes: ambientesAsignados,
         descripcion: examen.descripcion || '',
         estado: (examen.estado || 'PROGRAMADO').toUpperCase(),
+        requiere_foto: Boolean(examen.requiere_foto),
       });
     }
   }, [isOpen, examen]);
@@ -67,8 +69,8 @@ export default function EditarExamenModal({ isOpen, examen, onClose, onSuccess }
   };
 
   const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    const { name, value, type, checked } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: type === 'checkbox' ? checked : value }));
   };
 
   const handleSubmit = async (e) => {
@@ -223,12 +225,14 @@ export default function EditarExamenModal({ isOpen, examen, onClose, onSuccess }
                     ) : (
                       ambientes.map((amb) => {
                         const checked = (formData.id_ambientes || []).includes(Number(amb.id_ambiente));
+                        const mantenimiento = amb.estado_administrativo === 'NO_DISPONIBLE';
                         return (
                           <div key={amb.id_ambiente} className="form-check mb-1">
                             <input
                               className="form-check-input"
                               type="checkbox"
                               id={`ambiente-edit-${amb.id_ambiente}`}
+                              disabled={mantenimiento && !checked}
                               checked={checked}
                               onChange={(e) => {
                                 const id = Number(amb.id_ambiente);
@@ -251,7 +255,11 @@ export default function EditarExamenModal({ isOpen, examen, onClose, onSuccess }
                             >
                               <strong>{amb.codigo ? `${amb.codigo} - ${amb.nombre}` : amb.nombre}</strong>{' '}
                               <span className="text-muted">
-                                ({amb.asientos_disponibles ?? amb.capacidad} asientos)
+                                ({amb.capacidad} asientos · {mantenimiento
+                                  ? 'NO DISPONIBLE por mantenimiento'
+                                  : amb.estado === 'OCUPADO'
+                                    ? 'OCUPADO ahora; se validará el horario'
+                                    : 'DISPONIBLE'})
                               </span>
                             </label>
                           </div>
@@ -278,6 +286,24 @@ export default function EditarExamenModal({ isOpen, examen, onClose, onSuccess }
                     <option value="FINALIZADO">FINALIZADO</option>
                     <option value="CANCELADO">CANCELADO</option>
                   </select>
+                </div>
+
+                <div className="col-12">
+                  <div className="form-check form-switch">
+                    <input
+                      className="form-check-input"
+                      type="checkbox"
+                      role="switch"
+                      id="examen-editar-requiere-foto"
+                      name="requiere_foto"
+                      checked={formData.requiere_foto}
+                      onChange={handleChange}
+                    />
+                    <label className="form-check-label fw-semibold" htmlFor="examen-editar-requiere-foto">
+                      Exigir fotografía válida para este examen
+                    </label>
+                  </div>
+                  <small className="form-text text-muted">Solo cumple el requisito una fotografía registrada y aprobada.</small>
                 </div>
 
                 <div className="col-12">

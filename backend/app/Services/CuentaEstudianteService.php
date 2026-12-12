@@ -98,7 +98,6 @@ class CuentaEstudianteService
         $estudiante->id_usuario = $usuario->id_usuario;
         $estudiante->save();
 
-        // Ya no se generan tokens de activación.
         return $usuario;
     }
 

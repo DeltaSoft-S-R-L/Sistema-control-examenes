@@ -109,6 +109,24 @@ describe('sesión y rutas protegidas', () => {
     expect(mockGet).not.toHaveBeenCalledWith('/me');
   });
 
+  it('redirige al docente del directorio de estudiantes a la vista unificada', async () => {
+    localStorage.setItem('token', 'token-de-prueba');
+    localStorage.setItem('usuario', JSON.stringify({ nombre: 'Docente', rol: ROLES.DOCENTE }));
+    window.history.replaceState({}, '', '/estudiantes');
+    mockGet.mockImplementation((path) => (
+      path === '/me'
+        ? Promise.resolve({ data: { id: 8, nombre: 'Docente', rol: ROLES.DOCENTE } })
+        : Promise.resolve({ data: [] })
+    ));
+
+    render(<App />);
+
+    expect(await screen.findByText('Consulte y gestione la habilitación de sus estudiantes por examen.')).toBeInTheDocument();
+    await waitFor(() => expect(window.location.pathname).toBe('/habilitaciones'));
+    expect(screen.getAllByRole('link', { name: 'Estudiantes' })[0]).toHaveAttribute('href', '/habilitaciones');
+    expect(mockGet.mock.calls.some(([path]) => path === '/estudiantes')).toBe(false);
+  });
+
   it('redirige al panel si un administrador abre directamente una ruta de exámenes', async () => {
     localStorage.setItem('token', 'token-de-prueba');
     localStorage.setItem(

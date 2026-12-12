@@ -69,6 +69,8 @@ return [
 
     'timezone' => 'UTC',
 
+    'exam_timezone' => env('EXAM_TIMEZONE', 'America/La_Paz'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

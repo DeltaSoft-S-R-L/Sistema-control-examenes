@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\CodigoErrorVerificacion;
 use App\Http\Controllers\Controller;
 use App\Models\Estudiante;
+use App\Models\Examen;
+use App\Models\Habilitacion;
 use App\Models\Incidencia;
 use App\Models\NormaExamen;
 use App\Models\Usuario;
@@ -326,6 +329,62 @@ class PerfilEstudianteController extends Controller
             return response()->json([
                 'message' => 'No se encontró un perfil estudiantil asociado a tu cuenta.',
             ], 404);
+        }
+
+        if (!$estudiante->tieneFotoValida()) {
+            return response()->json([
+                'code' => 'FOTO_OBLIGATORIA',
+                'message' => 'Debes registrar una fotografía válida para acceder a tu código QR.',
+            ], 409);
+        }
+
+        $examenId = $request->query('examen_id');
+        $examenIdValidado = is_scalar($examenId)
+            ? filter_var($examenId, FILTER_VALIDATE_INT)
+            : false;
+        if ($examenIdValidado === false || $examenIdValidado < 1) {
+            return response()->json([
+                'message' => 'El campo examen_id es obligatorio y debe ser numérico.',
+                'code' => CodigoErrorVerificacion::VALIDACION_FALLIDA->value,
+                'error' => CodigoErrorVerificacion::VALIDACION_FALLIDA->value,
+            ], 422);
+        }
+
+        $examen = Examen::find($examenIdValidado);
+        if (!$examen) {
+            return response()->json([
+                'message' => 'Examen no encontrado.',
+                'code' => CodigoErrorVerificacion::EXAMEN_NO_ENCONTRADO->value,
+                'error' => CodigoErrorVerificacion::EXAMEN_NO_ENCONTRADO->value,
+            ], 404);
+        }
+
+        $habilitacion = Habilitacion::where('id_estudiante', $estudiante->id_estudiante)
+            ->where('id_examen', $examen->id_examen)
+            ->first();
+
+        if (!$habilitacion) {
+            return response()->json([
+                'message' => 'El estudiante no está asociado a este examen.',
+                'code' => CodigoErrorVerificacion::NO_ASOCIADO->value,
+                'error' => CodigoErrorVerificacion::NO_ASOCIADO->value,
+            ], 422);
+        }
+
+        $estadoHabilitacion = strtoupper(trim((string) $habilitacion->estado));
+        if ($estadoHabilitacion !== 'HABILITADO') {
+            $motivo = $habilitacion->motivo
+                ?: ($estadoHabilitacion === 'EXPULSADO'
+                    ? 'El estudiante fue expulsado de este examen.'
+                    : 'El estudiante no se encuentra habilitado para este examen.');
+
+            return response()->json([
+                'message' => $motivo,
+                'code' => CodigoErrorVerificacion::NO_HABILITADO->value,
+                'error' => CodigoErrorVerificacion::NO_HABILITADO->value,
+                'estado_habilitacion' => $habilitacion->estado,
+                'motivo' => $motivo,
+            ], 403);
         }
 
         // Generar el token versionado compatible con el validador oficial.

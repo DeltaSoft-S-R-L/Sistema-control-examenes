@@ -111,6 +111,7 @@ class Ver03IntentoExamenAjenoTest extends TestCase
             'correo'               => 'mateo.suarez@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteEnExamenA);
 
         $this->estudianteEnExamenB = Estudiante::create([
             'ci'                   => '20000002',
@@ -121,6 +122,7 @@ class Ver03IntentoExamenAjenoTest extends TestCase
             'correo'               => 'camila.fernandez@umss.edu.bo',
             'estado'               => 'ACTIVO',
         ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteEnExamenB);
 
         // 5. Habilitaciones asignadas
         Habilitacion::create([
@@ -138,6 +140,8 @@ class Ver03IntentoExamenAjenoTest extends TestCase
         // 6. Tokens QR
         $this->qrTokenEstudianteA = $this->qrService->generar($this->estudianteEnExamenA);
         $this->qrTokenEstudianteB = $this->qrService->generar($this->estudianteEnExamenB);
+
+        $this->asignarControladorDePrueba($this->controlUser, $this->examenA);
     }
 
     /**
@@ -307,6 +311,7 @@ class Ver03IntentoExamenAjenoTest extends TestCase
             'estado'        => 'ACTIVO',
         ]);
         $tokenSegundoOperador = $segundoOperador->createToken('token-valeria')->plainTextToken;
+        $this->asignarControladorDePrueba($segundoOperador, $this->examenA);
 
         $response = $this->withHeaders([
             'Authorization' => "Bearer {$tokenSegundoOperador}",
