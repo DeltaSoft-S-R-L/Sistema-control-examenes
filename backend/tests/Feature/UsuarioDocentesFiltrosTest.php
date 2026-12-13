@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Asignatura;
 use App\Models\Carrera;
+use App\Models\Examen;
 use App\Models\Facultad;
 use App\Models\Permiso;
 use App\Models\Rol;
@@ -45,6 +46,47 @@ class UsuarioDocentesFiltrosTest extends SQLiteSeguroTestCase
             .'&id_asignatura='.$contexto['materiaOtraCarrera']->id_asignatura)
             ->assertOk()
             ->assertJsonCount(0, 'data');
+    }
+
+    public function test_filtra_controladores_por_la_materia_de_sus_examenes(): void
+    {
+        $contexto = $this->crearContexto();
+        $rol = Rol::create(['nombre' => 'CONTROL_INGRESO', 'descripcion' => 'Control de ingreso']);
+        $controlador = Usuario::create([
+            'nombre' => 'Ana',
+            'apellido' => 'Control',
+            'correo' => 'control.filtros@example.test',
+            'username' => 'ana_control_filtros',
+            'password_hash' => PasswordHasher::hash('Clave123!'),
+            'id_rol' => $rol->id_rol,
+            'estado' => 'ACTIVO',
+        ]);
+        $examen = Examen::create([
+            'id_asignatura' => $contexto['materia']->id_asignatura,
+            'nombre' => 'Examen para filtros',
+            'fecha' => '2027-01-10',
+            'hora_inicio' => '08:00',
+            'duracion_minutos' => 60,
+            'estado' => 'PROGRAMADO',
+        ]);
+        $this->asignarControladorDePrueba($controlador, $examen);
+        Sanctum::actingAs($contexto['admin']);
+
+        $ruta = '/api/usuarios?rol='.$rol->id_rol
+            .'&id_facultad='.$contexto['facultad']->id_facultad
+            .'&id_carrera='.$contexto['carrera']->id_carrera;
+
+        $this->getJson($ruta.'&id_asignatura='.$contexto['materia']->id_asignatura)
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id_usuario', $controlador->id_usuario);
+
+        $this->getJson($ruta.'&id_asignatura='.$contexto['materiaOtraCarrera']->id_asignatura)
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+
+        $examen->delete();
+        $this->getJson($ruta)->assertOk()->assertJsonCount(0, 'data');
     }
 
     private function crearContexto(): array

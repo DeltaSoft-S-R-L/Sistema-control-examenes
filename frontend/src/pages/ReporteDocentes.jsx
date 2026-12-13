@@ -188,8 +188,8 @@ export default function ReporteDocentes() {
             <tbody>
               {(reporte.data || []).map((docente) => <tr key={`${docente.id_usuario}-${docente.carrera}`}>
                 <td>{docente.nombre_completo}</td>
-                <td>{docente.carrera}</td>
-                <td>{(docente.asignaturas || []).join(', ') || '—'}</td>
+                <td>{docente.carrera || 'Sin carrera asignada'}</td>
+                <td>{(docente.asignaturas || []).join(', ') || 'Sin materias asignadas'}</td>
                 <td>{docente.correo}</td>
                 <td><span className={`badge ${docente.estado === 'ACTIVO' ? 'text-bg-success' : 'text-bg-secondary'}`}>{docente.estado}</span></td>
               </tr>)}

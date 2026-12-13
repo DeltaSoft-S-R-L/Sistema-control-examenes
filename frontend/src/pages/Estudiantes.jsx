@@ -11,10 +11,17 @@ export default function Estudiantes() {
     String(usuario.rol || "").toUpperCase() === "ADMINISTRADOR";
 
   const [estudiantes, setEstudiantes] = useState([]);
+  const solicitudEstudiantes = React.useRef(0);
   const [totalEstudiantes, setTotalEstudiantes] = useState(0);
   const [loading, setLoading] = useState(true);
   const [materiasDocente, setMateriasDocente] = useState([]);
   const [materiaSeleccionada, setMateriaSeleccionada] = useState("");
+  const [facultades, setFacultades] = useState([]);
+  const [facultadSeleccionada, setFacultadSeleccionada] = useState("");
+  const [carreras, setCarreras] = useState([]);
+  const [asignaturas, setAsignaturas] = useState([]);
+  const [carreraSeleccionada, setCarreraSeleccionada] = useState("");
+  const [estadoSeleccionado, setEstadoSeleccionado] = useState("");
   const [cargandoMaterias, setCargandoMaterias] = useState(false);
   const [buscar, setBuscar] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -62,18 +69,54 @@ export default function Estudiantes() {
     };
   }, [esAdministrador, usuario.id]);
 
+  useEffect(() => {
+    if (!esAdministrador) return;
+
+    const controller = new AbortController();
+    Promise.all([
+      api.get("/facultades", { signal: controller.signal }),
+      api.get("/carreras", { signal: controller.signal }),
+    ]).then(([respuestaFacultades, respuestaCarreras]) => {
+      if (controller.signal.aborted) return;
+      setFacultades(respuestaFacultades.data);
+      setCarreras(respuestaCarreras.data);
+    }).catch((error) => {
+      if (!controller.signal.aborted) console.error("Error al cargar los filtros:", error);
+    });
+
+    return () => controller.abort();
+  }, [esAdministrador]);
+
+  useEffect(() => {
+    if (!esAdministrador) return;
+
+    const controller = new AbortController();
+    setAsignaturas([]);
+    const params = carreraSeleccionada ? { id_carrera: carreraSeleccionada } : {};
+    api.get("/asignaturas", { params, signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setAsignaturas(data);
+      }).catch((error) => {
+        if (!controller.signal.aborted) console.error("Error al cargar las materias:", error);
+      });
+    return () => controller.abort();
+  }, [esAdministrador, carreraSeleccionada]);
+
   const fetchEstudiantes = async (search = "", page = 1) => {
+    const solicitud = ++solicitudEstudiantes.current;
     try {
       setLoading(true);
 
       const params = { page };
       if (search) params.buscar = search;
 
-      if (!esAdministrador && materiaSeleccionada) {
-        params.id_asignatura = materiaSeleccionada;
-      }
+      if (materiaSeleccionada) params.id_asignatura = materiaSeleccionada;
+      if (esAdministrador && facultadSeleccionada) params.id_facultad = facultadSeleccionada;
+      if (esAdministrador && carreraSeleccionada) params.id_carrera = carreraSeleccionada;
+      if (esAdministrador && estadoSeleccionado) params.estado = estadoSeleccionado;
 
       const res = await api.get("/estudiantes", { params });
+      if (solicitud !== solicitudEstudiantes.current) return;
 
       const datos = res.data.data || res.data || [];
 
@@ -81,17 +124,18 @@ export default function Estudiantes() {
       setTotalEstudiantes(res.data.total ?? datos.length);
       setTotalPages(res.data.last_page ?? 1);
     } catch (err) {
+      if (solicitud !== solicitudEstudiantes.current) return;
       console.error("Error al obtener estudiantes:", err);
       setEstudiantes([]);
       setTotalEstudiantes(0);
     } finally {
-      setLoading(false);
+      if (solicitud === solicitudEstudiantes.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchEstudiantes(buscar, currentPage);
-  }, [currentPage, materiaSeleccionada]);
+  }, [currentPage, materiaSeleccionada, facultadSeleccionada, carreraSeleccionada, estadoSeleccionado]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -229,7 +273,7 @@ export default function Estudiantes() {
                 <input
                   type="text"
                   className="form-control"
-                  placeholder="Buscar por nombre, CI o código..."
+                  placeholder="Buscar por nombre, CI, código o correo..."
                   value={buscar}
                   onChange={(e) => setBuscar(e.target.value)}
                 />
@@ -254,6 +298,58 @@ export default function Estudiantes() {
               </div>
             )}
           </form>
+          {esAdministrador && (
+            <div className="row g-2 mt-2">
+              <div className="col-12 col-md-3">
+                <label htmlFor="filtro-facultad-estudiante" className="form-label">Facultad</label>
+                <select id="filtro-facultad-estudiante" className="form-select" value={facultadSeleccionada}
+                  onChange={(e) => {
+                    setFacultadSeleccionada(e.target.value);
+                    setCarreraSeleccionada("");
+                    setMateriaSeleccionada("");
+                    setCurrentPage(1);
+                  }}>
+                  <option value="">Todas las facultades</option>
+                  {facultades.map((facultad) => (
+                    <option key={facultad.id_facultad} value={facultad.id_facultad}>{facultad.nombre}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-12 col-md-3">
+                <label htmlFor="filtro-carrera-estudiante" className="form-label">Carrera</label>
+                <select id="filtro-carrera-estudiante" className="form-select" value={carreraSeleccionada}
+                  onChange={(e) => { setCarreraSeleccionada(e.target.value); setMateriaSeleccionada(""); setCurrentPage(1); }}>
+                  <option value="">Todas las carreras</option>
+                  {carreras.filter((carrera) =>
+                    !facultadSeleccionada || String(carrera.id_facultad) === facultadSeleccionada
+                  ).map((carrera) => (
+                    <option key={carrera.id_carrera} value={carrera.id_carrera}>{carrera.nombre}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-12 col-md-3">
+                <label htmlFor="filtro-asignatura-estudiante" className="form-label">Materia</label>
+                <select id="filtro-asignatura-estudiante" className="form-select" value={materiaSeleccionada}
+                  onChange={(e) => { setMateriaSeleccionada(e.target.value); setCurrentPage(1); }}>
+                  <option value="">Todas las materias</option>
+                  {asignaturas.map((asignatura) => (
+                    <option key={asignatura.id_asignatura} value={asignatura.id_asignatura}>
+                      {asignatura.codigo} - {asignatura.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-12 col-md-3">
+                <label htmlFor="filtro-estado-estudiante" className="form-label">Estado</label>
+                <select id="filtro-estado-estudiante" className="form-select" value={estadoSeleccionado}
+                  onChange={(e) => { setEstadoSeleccionado(e.target.value); setCurrentPage(1); }}>
+                  <option value="">Todos los estados</option>
+                  <option value="ACTIVO">Activo</option>
+                  <option value="INACTIVO">Inactivo</option>
+                </select>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

@@ -17,11 +17,11 @@ class ReporteDocentesController extends Controller
             'buscar' => ['sometimes', 'nullable', 'string', 'max:120'],
         ]);
 
-        $consulta = DB::table('docente_asignatura as da')
-            ->join('usuario as u', 'u.id_usuario', '=', 'da.id_usuario')
+        $consulta = DB::table('usuario as u')
             ->join('rol as r', 'r.id_rol', '=', 'u.id_rol')
-            ->join('carrera as c', 'c.id_carrera', '=', 'da.id_carrera')
-            ->join('asignatura as a', 'a.id_asignatura', '=', 'da.id_asignatura')
+            ->leftJoin('docente_asignatura as da', 'da.id_usuario', '=', 'u.id_usuario')
+            ->leftJoin('carrera as c', 'c.id_carrera', '=', 'da.id_carrera')
+            ->leftJoin('asignatura as a', 'a.id_asignatura', '=', 'da.id_asignatura')
             ->where('r.nombre', 'DOCENTE')
             ->whereNull('u.deleted_at');
 
@@ -74,6 +74,7 @@ class ReporteDocentesController extends Controller
                     'nombre_completo' => trim($primera->nombre.' '.$primera->apellido),
                     'carrera' => $primera->carrera,
                     'asignaturas' => $materias
+                        ->whereNotNull('id_asignatura')
                         ->map(fn ($materia) => trim($materia->codigo_asignatura.' - '.$materia->nombre_asignatura))
                         ->unique()
                         ->sort()

@@ -46,6 +46,24 @@ class ReporteDocentesPorCarreraTest extends SQLiteSeguroTestCase
             ->assertJsonCount(1, 'data.0.asignaturas');
     }
 
+    public function test_incluye_docentes_sin_asignaciones_en_el_reporte_general(): void
+    {
+        $contexto = $this->crearContexto();
+        DB::table('docente_asignatura')->where('id_usuario', $contexto['docente']->id_usuario)->delete();
+        Sanctum::actingAs($contexto['admin']);
+
+        $this->getJson('/api/reportes/docentes?buscar=Quispe')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.nombre_completo', 'María Quispe')
+            ->assertJsonPath('data.0.carrera', null)
+            ->assertJsonPath('data.0.asignaturas', []);
+
+        $this->getJson('/api/reportes/docentes?id_carrera='.$contexto['carrera']->id_carrera)
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+    }
+
     public function test_el_reporte_solo_esta_disponible_para_usuarios_con_permiso_administrativo(): void
     {
         $contexto = $this->crearContexto();

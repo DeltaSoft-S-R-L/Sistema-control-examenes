@@ -9,6 +9,11 @@ const FORMULARIO_VACIO = {
   nombre: '', apellido: '', correo: '', username: '', password: '',
 };
 
+function formatearFechaExamen(fecha) {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})(?:T|$)/.exec(fecha || '');
+  return partes ? `${partes[3]}/${partes[2]}/${partes[1]}` : '—';
+}
+
 async function cargarTodosLosExamenes(ruta = '/examenes') {
   const examenes = [];
   let pagina = 1;
@@ -203,7 +208,7 @@ export default function Controladores() {
         <table className="table table-hover align-middle mb-0"><thead className="table-light"><tr><th>Examen</th><th>Asignatura</th><th>Fecha</th><th>Hora</th><th>Estado</th><th className="text-end">Acciones</th></tr></thead><tbody>
           {cargando ? <tr><td colSpan={6} className="text-center py-4">Cargando exámenes…</td></tr>
             : examenes.map((examen) => <tr key={examen.id_examen}>
-              <td className="fw-semibold">{examen.nombre}</td><td>{examen.asignatura?.nombre || '—'}</td><td>{examen.fecha}</td><td>{String(examen.hora_inicio || '').slice(0, 5)}</td><td>{examen.estado}</td>
+              <td className="fw-semibold">{examen.nombre}</td><td>{examen.asignatura?.nombre || '—'}</td><td>{formatearFechaExamen(examen.fecha)}</td><td>{String(examen.hora_inicio || '').slice(0, 5)}</td><td>{examen.estado}</td>
               <td className="text-end"><button type="button" className="btn btn-sm btn-outline-primary" onClick={() => setExamenSeleccionado(examen)}>Ver / gestionar asignaciones</button></td>
             </tr>)}
           {!cargando && examenes.length === 0 && <tr><td colSpan={6} className="text-center text-muted py-4">No hay exámenes registrados.</td></tr>}

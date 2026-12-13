@@ -83,7 +83,7 @@ export default function EditarUsuarioModal({
       /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü\s'-]+$/;
 
     const formatoCorreo =
-      /^[^@\s]+@umss\.edu\.bo$/i;
+      /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
     const formatoUsername =
       /^[A-Za-z0-9._-]+$/;
 
@@ -123,7 +123,7 @@ export default function EditarUsuarioModal({
       !formatoCorreo.test(formulario.correo.trim())
     ) {
       nuevosErrores.correo =
-        'El correo debe ser institucional de la UMSS (@umss.edu.bo).';
+        'Ingrese un correo electrónico válido.';
     }
 
     if (!formulario.username.trim()) {

@@ -66,7 +66,7 @@ describe('Personal de control de ingreso', () => {
         data: [{
           id_examen: 8,
           nombre: 'Parcial general',
-          fecha: '2026-12-15',
+          fecha: '2027-11-11T00:00:00.000000Z',
           hora_inicio: '09:00:00',
           estado: 'PROGRAMADO',
           asignatura: { nombre: 'Álgebra' },
@@ -91,7 +91,9 @@ describe('Personal de control de ingreso', () => {
     render(<MemoryRouter><Controladores /></MemoryRouter>);
 
     await screen.findByText('Parcial general');
+    expect(screen.getByText('11/11/2027')).toBeInTheDocument();
     expect(await screen.findByText('Final general')).toBeInTheDocument();
+    expect(screen.getByText('20/12/2026')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Ver / gestionar asignaciones' })[0]);
     expect(await screen.findByRole('heading', { name: 'Controladores del examen' })).toBeInTheDocument();
     expect(mockGet).toHaveBeenCalledWith('/controladores/examenes', { params: { per_page: 100, page: 2 } });

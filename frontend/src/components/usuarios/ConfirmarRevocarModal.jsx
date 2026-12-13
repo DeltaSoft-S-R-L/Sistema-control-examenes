@@ -34,15 +34,7 @@ export default function ConfirmarRevocarModal({
     setErrorMessage(null);
 
     try {
-      // Se realiza una sola solicitud al backend.
-      await api.put(`/usuarios/${usuario.id_usuario || usuario.id}`, {
-        nombre: usuario.nombre,
-        apellido: usuario.apellido,
-        correo: usuario.correo,
-        username: usuario.username,
-        id_rol: usuario.id_rol || usuario.rol?.id_rol,
-        estado: 'REVOCADO',
-      });
+      await api.patch(`/usuarios/${usuario.id_usuario || usuario.id}/revocar`);
 
       setLoading(false);
 
@@ -56,35 +48,8 @@ export default function ConfirmarRevocarModal({
 
       setLoading(false);
 
-      let mensajeServidor =
-        'No se pudo completar la revocación. Verifique su conexión o intente nuevamente.';
-
-      // Interpretar errores de validación enviados por Laravel.
-      if (err.response?.data?.errors) {
-        const errores = Object.values(err.response.data.errors);
-
-        const primerError = String(
-          errores[0]?.[0] || ''
-        ).toLowerCase();
-
-        if (
-          primerError.includes('format is invalid') ||
-          primerError.includes('correo field format')
-        ) {
-          mensajeServidor =
-            'El correo de este usuario tiene un formato inválido (debe terminar en @umss.edu.bo). No se puede revocar.';
-        } else if (primerError.includes('has already been taken')) {
-          mensajeServidor =
-            'Uno de los datos (correo o username) ya está en uso por otra cuenta.';
-        } else if (errores[0]?.[0]) {
-          mensajeServidor = errores[0][0];
-        }
-      } else if (err.response?.data?.message) {
-        // Mostrar el mensaje general del backend.
-        mensajeServidor = err.response.data.message;
-      }
-
-      setErrorMessage(mensajeServidor);
+      setErrorMessage(err.response?.data?.message ||
+        'No se pudo completar la revocación. Verifique su conexión o intente nuevamente.');
     }
   };
 
