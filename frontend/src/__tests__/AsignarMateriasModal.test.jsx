@@ -21,10 +21,16 @@ describe('buscador de materias para docentes', () => {
     mockGet.mockReset();
     mockPut.mockReset().mockResolvedValue({ data: {} });
     mockGet.mockImplementation((path, config) => {
+      if (path === '/facultades') {
+        return Promise.resolve({ data: [
+          { id_facultad: 10, nombre: 'Tecnología' },
+          { id_facultad: 20, nombre: 'Ciencias Jurídicas' },
+        ] });
+      }
       if (path === '/carreras') {
         return Promise.resolve({ data: [
-          { id_carrera: 1, nombre: 'Ingeniería' },
-          { id_carrera: 2, nombre: 'Derecho' },
+          { id_carrera: 1, id_facultad: 10, nombre: 'Ingeniería' },
+          { id_carrera: 2, id_facultad: 20, nombre: 'Derecho' },
         ] });
       }
       if (path === '/usuarios/9/materias') {
@@ -82,13 +88,29 @@ describe('buscador de materias para docentes', () => {
     ));
   });
 
-  it('muestra solo el catálogo de la carrera seleccionada', async () => {
+  it('filtra por facultad y carrera sin perder las asignaciones elegidas', async () => {
     render(<AsignarMateriasModal mostrar docente={{ id_usuario: 9, nombre: 'Ana', apellido: 'Docente' }} onCerrar={vi.fn()} />);
 
     const carrera = await screen.findByLabelText('Carrera');
     await waitFor(() => expect(carrera).not.toBeDisabled());
+    const facultad = screen.getByLabelText('Facultad');
+    fireEvent.change(facultad, { target: { value: '10' } });
+    expect(screen.queryByRole('option', { name: 'Derecho' })).not.toBeInTheDocument();
+    fireEvent.change(carrera, { target: { value: '1' } });
+    fireEvent.click(await screen.findByLabelText('MAT-101 - Cálculo diferencial'));
+
+    fireEvent.change(facultad, { target: { value: '20' } });
+    expect(carrera).toHaveValue('');
+    expect(screen.queryByRole('option', { name: 'Ingeniería' })).not.toBeInTheDocument();
     fireEvent.change(carrera, { target: { value: '2' } });
-    expect(await screen.findByText('DER-303 - Derecho civil')).toBeInTheDocument();
+    fireEvent.click(await screen.findByLabelText('DER-303 - Derecho civil'));
     expect(screen.queryByText('MAT-101 - Cálculo diferencial')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar asignaciones' }));
+    await waitFor(() => expect(mockPut).toHaveBeenCalledWith('/usuarios/9/materias', {
+      materias: [
+        { id_carrera: 1, id_asignatura: 31 },
+        { id_carrera: 2, id_asignatura: 33 },
+      ],
+    }));
   });
 });

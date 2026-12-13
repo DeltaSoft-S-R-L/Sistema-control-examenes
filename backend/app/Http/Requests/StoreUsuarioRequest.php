@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use App\Services\AsignacionMateriasDocenteService;
 use Illuminate\Validation\Rule;
 
 class StoreUsuarioRequest extends FormRequest
@@ -90,6 +91,9 @@ class StoreUsuarioRequest extends FormRequest
                 'sometimes',
                 'boolean',
             ],
+            'materias' => ['sometimes', 'array', 'list'],
+            'materias.*' => ['required', 'array:id_carrera,id_asignatura'],
+            ...AsignacionMateriasDocenteService::REGLAS_DE_PARES,
 
         ];
     }

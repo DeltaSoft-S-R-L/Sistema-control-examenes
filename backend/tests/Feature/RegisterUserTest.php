@@ -2,6 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Asignatura;
+use App\Models\Carrera;
+use App\Models\Facultad;
 use App\Models\Permiso;
 use App\Models\Rol;
 use App\Models\Usuario;
@@ -79,6 +82,34 @@ class RegisterUserTest extends TestCase
             'password' => 'Segura123',
             'id_rol'   => $this->rolDocente->id_rol,
         ], $overrides);
+    }
+
+    public function test_registro_guarda_materias_solo_para_docentes_y_revierte_pares_invalidos(): void
+    {
+        $facultad = Facultad::create(['codigo' => 'F-REG', 'nombre' => 'Facultad de prueba']);
+        $carrera = Carrera::create([
+            'id_facultad' => $facultad->id_facultad,
+            'codigo' => 'C-REG',
+            'nombre' => 'Carrera de prueba',
+        ]);
+        $materia = Asignatura::create(['codigo' => 'MAT-REG', 'nombre' => 'Materia de prueba']);
+        $asignacion = ['id_carrera' => $carrera->id_carrera, 'id_asignatura' => $materia->id_asignatura];
+        $payload = $this->validPayload(['materias' => [$asignacion]]);
+
+        $this->postJson('/api/usuarios', $payload, $this->authHeaders())
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('materias');
+        $this->assertDatabaseMissing('usuario', ['username' => $payload['username']]);
+
+        $materia->carreras()->attach($carrera->id_carrera);
+        $this->postJson('/api/usuarios', array_replace($payload, ['id_rol' => $this->rolAdmin->id_rol]), $this->authHeaders())
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('materias');
+
+        $respuesta = $this->postJson('/api/usuarios', $payload, $this->authHeaders())->assertCreated();
+        $this->assertDatabaseHas('docente_asignatura', $asignacion + [
+            'id_usuario' => $respuesta->json('usuario.id_usuario'),
+        ]);
     }
 
     public function test_lista_de_roles_usa_ids_reales_y_excluye_estudiante(): void

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Usuario;
+use App\Services\AsignacionMateriasDocenteService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -81,57 +82,20 @@ public function misMaterias(Request $request)
         ]);
     }
 
-    public function update(Request $request, Usuario $usuario)
+    public function update(Request $request, Usuario $usuario, AsignacionMateriasDocenteService $asignaciones)
     {
         $this->verificarDocente($usuario);
 
         $datos = $request->validate([
             'materias' => ['required', 'array'],
-            'materias.*.id_carrera' => ['required', 'integer', 'exists:carrera,id_carrera'],
-            'materias.*.id_asignatura' => ['required', 'integer', 'exists:asignatura,id_asignatura'],
+            ...AsignacionMateriasDocenteService::REGLAS_DE_PARES,
         ]);
 
-        $materias = collect($datos['materias'])
-            ->map(fn ($materia) => [
-                'id_carrera' => (int) $materia['id_carrera'],
-                'id_asignatura' => (int) $materia['id_asignatura'],
-            ])
-            ->unique(fn ($materia) => $materia['id_carrera'] . ':' . $materia['id_asignatura'])
-            ->values();
-
-        foreach ($materias as $materia) {
-            $existe = DB::table('carrera_asignatura')
-                ->where('id_carrera', $materia['id_carrera'])
-                ->where('id_asignatura', $materia['id_asignatura'])
-                ->exists();
-
-            if (!$existe) {
-                throw ValidationException::withMessages([
-                    'materias' => 'Una de las materias no pertenece a la carrera indicada.',
-                ]);
-            }
-        }
-
-        DB::transaction(function () use ($usuario, $materias) {
-            DB::table('docente_asignatura')
-                ->where('id_usuario', $usuario->id_usuario)
-                ->delete();
-
-            if ($materias->isNotEmpty()) {
-                DB::table('docente_asignatura')->insert(
-                    $materias->map(fn ($materia) => [
-                        'id_usuario' => $usuario->id_usuario,
-                        'id_carrera' => $materia['id_carrera'],
-                        'id_asignatura' => $materia['id_asignatura'],
-                        'fecha_asignacion' => now(),
-                    ])->all()
-                );
-            }
-        });
+        $total = $asignaciones->reemplazar($usuario, $datos['materias']);
 
         return response()->json([
             'message' => 'Materias del docente actualizadas correctamente.',
-            'total' => $materias->count(),
+            'total' => $total,
         ]);
     }
 }

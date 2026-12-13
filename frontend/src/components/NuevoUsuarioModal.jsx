@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import api from "../services/api";
+import MateriasNuevoDocente from "./usuarios/MateriasNuevoDocente";
 
 export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
   const [formData, setFormData] = useState({
@@ -17,6 +18,12 @@ export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
   const [roles, setRoles] = useState([]);
   const [cargandoRoles, setCargandoRoles] = useState(false);
   const [errorRoles, setErrorRoles] = useState("");
+  const [materias, setMaterias] = useState([]);
+  const esDocente = roles.some((rol) => rol.nombre === "DOCENTE" && String(rol.id_rol) === formData.id_rol);
+
+  useEffect(() => {
+    if (!isOpen) setMaterias([]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -44,6 +51,7 @@ export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === "id_rol") setMaterias([]);
 
     setFormData((prev) => ({
       ...prev,
@@ -65,7 +73,11 @@ export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
     setLoading(true);
 
     try {
-      const { data } = await api.post("/usuarios", formData);
+      const payload = { ...formData, correo };
+      if (esDocente && materias.length > 0) {
+        payload.materias = materias.map(({ id_carrera, id_asignatura }) => ({ id_carrera, id_asignatura }));
+      }
+      const { data } = await api.post("/usuarios", payload);
 
       // Clear all account fields after the server accepts the creation.
       setFormData({
@@ -82,7 +94,8 @@ export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
       if (onClose) onClose();
     } catch (err) {
       setError(
-        err.response?.data?.message ||
+        Object.values(err.response?.data?.errors || {}).flat()[0] ||
+          err.response?.data?.message ||
           "Error al registrar el usuario. Verifique los datos ingresados.",
       );
     } finally {
@@ -98,7 +111,7 @@ export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
       tabIndex="-1"
       style={{ backgroundColor: "rgba(0,0,0,0.5)" }}
     >
-      <div className="modal-dialog modal-dialog-centered">
+      <div className={`modal-dialog modal-dialog-centered modal-dialog-scrollable${esDocente ? " modal-lg" : ""}`}>
         <div className="modal-content border-0 rounded-4 shadow-lg">
           <div className="modal-header bg-light rounded-top-4">
             <h5 className="modal-title fw-bold">Nuevo Usuario</h5>
@@ -200,8 +213,9 @@ export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
               {/* FILA 3: Rol */}
               <div className="row">
                 <div className="col-md-6 mb-3">
-                  <label className="form-label small fw-bold">Rol</label>
+                  <label className="form-label small fw-bold" htmlFor="nuevo-usuario-rol">Rol</label>
                   <select
+                    id="nuevo-usuario-rol"
                     className="form-select bg-light"
                     name="id_rol"
                     value={formData.id_rol}
@@ -219,6 +233,10 @@ export default function NuevoUsuarioModal({ isOpen, onClose, onSuccess }) {
                   {errorRoles && <div className="form-text text-danger" role="alert">{errorRoles}</div>}
                 </div>
               </div>
+
+              {esDocente && (
+                <MateriasNuevoDocente seleccion={materias} setSeleccion={setMaterias} disabled={loading} />
+              )}
 
               {/* FILA 4: Estado */}
               <div className="row">
