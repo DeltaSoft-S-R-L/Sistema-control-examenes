@@ -8,6 +8,7 @@ use App\Models\Rol;
 use App\Models\Usuario;
 use App\Utilities\PasswordHasher;
 use Illuminate\Http\Request;
+use App\Services\ConfirmacionRegistroService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
@@ -20,7 +21,7 @@ class UsuarioController extends Controller
      * Integra validación (#5), hashing criptográfico (#2) y
      * asignación de rol (#7).
      */
-    public function store(StoreUsuarioRequest $request)
+    public function store(StoreUsuarioRequest $request, ConfirmacionRegistroService $confirmacion)
     {
         $data = $request->validated();
         $rol = Rol::query()->findOrFail($data['id_rol']);
@@ -32,7 +33,7 @@ class UsuarioController extends Controller
             $estado = filter_var($data['is_active'], FILTER_VALIDATE_BOOLEAN) ? 'ACTIVO' : 'REVOCADO';
         }
 
-        $usuario = DB::transaction(function () use ($data, $rol, $estado) {
+        $usuario = DB::transaction(function () use ($data, $rol, $estado, $confirmacion) {
             $atributos = [
                 'nombre' => $data['nombre'],
                 'apellido' => $data['apellido'],
@@ -45,6 +46,8 @@ class UsuarioController extends Controller
 
             $usuario = Usuario::create($atributos);
             $usuario->load('rol');
+            $confirmacion->enviarAlConfirmar($usuario);
+
             return $usuario;
         });
 

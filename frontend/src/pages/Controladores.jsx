@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import api from '../services/api';
 import { getRol, ROLES } from '../utils/auth';
 import ControladoresExamenModal from '../components/examenes/ControladoresExamenModal';
+import ReenviarConfirmacion from '../components/ReenviarConfirmacion';
 
 const FORMULARIO_VACIO = {
   nombre: '', apellido: '', correo: '', username: '', password: '',
@@ -217,6 +218,7 @@ export default function Controladores() {
               <td><span className={`badge ${usuario.estado === 'ACTIVO' ? 'text-bg-success' : 'text-bg-secondary'}`}>{usuario.estado}</span></td>
               <td className="text-end"><div className="d-inline-flex gap-2">
                 <button type="button" className="btn btn-sm btn-outline-primary" disabled={guardando} onClick={() => comenzarEdicion(usuario)}>Editar</button>
+                {usuario.estado === 'ACTIVO' && <ReenviarConfirmacion idUsuario={usuario.id_usuario} />}
                 <button type="button" className="btn btn-sm btn-outline-secondary" disabled={guardando} onClick={() => cambiarEstado(usuario)}>{usuario.estado === 'ACTIVO' ? 'Desactivar' : 'Activar'}</button>
                 <button type="button" className="btn btn-sm btn-outline-danger" disabled={guardando} onClick={() => retirar(usuario)}>Retirar</button>
               </div></td>

@@ -9,6 +9,7 @@ use App\Enums\CodigoErrorVerificacion;
 use App\Enums\MotivoIntentoIngreso;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\IngresoResource;
+use App\Http\Resources\VerificacionResource;
 use App\Models\AsignacionAmbiente;
 use App\Models\Habilitacion;
 use App\Models\Ingreso;
@@ -40,7 +41,7 @@ class IngresoController extends Controller
         $queryIntentos = IntentoIngreso::with(['estudiante', 'usuario']);
         $usuario = $request->user();
 
-        if (strtoupper((string) $usuario?->rol?->nombre) === 'DOCENTE') {
+        if ($usuario?->rolCanonico() === 'DOCENTE') {
             $idUsuario = (int) $usuario->id_usuario;
             $queryIngresos->whereIn('id_ingreso', DB::table('ingreso as i')
                 ->join('habilitacion as h', 'h.id_habilitacion', '=', 'i.id_habilitacion')
@@ -63,10 +64,13 @@ class IngresoController extends Controller
                 })
                 ->where('da.id_usuario', $idUsuario)
                 ->select('ii.id_intento'));
-        } elseif (strtoupper((string) $usuario?->rol?->nombre) === 'CONTROL_INGRESO') {
-            $ambientesPermitidos = $controladorAcceso->asignacionesAmbiente((int) $usuario->id_usuario);
-            $queryIngresos->whereIn('id_asignacion_ambiente', $ambientesPermitidos);
-            $queryIntentos->whereIn('id_asignacion_ambiente', $ambientesPermitidos);
+        } elseif ($usuario?->rolCanonico() === 'CONTROL_INGRESO') {
+            $idUsuario = (int) $usuario->id_usuario;
+            if ($request->filled('id_examen') && !$controladorAcceso->puedeAccederExamen($idUsuario, $request->integer('id_examen'))) {
+                return response()->json(['message' => 'No tiene asignado este examen.'], 403);
+            }
+            $queryIngresos->whereIn('id_asignacion_ambiente', $controladorAcceso->asignacionesDelRegistro($idUsuario, 'ingreso'));
+            $queryIntentos->whereIn('id_asignacion_ambiente', $controladorAcceso->asignacionesDelRegistro($idUsuario, 'intento_ingreso'));
         }
 
         if ($request->has('id_examen')) {
@@ -152,7 +156,7 @@ class IngresoController extends Controller
             ], 401);
         }
 
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+        if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO'
             && !$controladorAcceso->puedeAccederAmbiente(
                 (int) $idUsuario,
                 (int) $validated['id_examen'],
@@ -165,7 +169,7 @@ class IngresoController extends Controller
         }
 
         // 3. Validar consistencia de Habilitación y Pertenencia al Examen
-        $habilitacion = Habilitacion::with('estudiante')->find($validated['id_habilitacion']);
+        $habilitacion = Habilitacion::with('estudiante.foto')->find($validated['id_habilitacion']);
         if (!$habilitacion || (int) $habilitacion->id_examen !== (int) $validated['id_examen']) {
             return response()->json([
                 'message' => 'La habilitación no corresponde a este examen.',
@@ -174,7 +178,7 @@ class IngresoController extends Controller
             ], 422);
         }
 
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'DOCENTE'
+        if ($request->user()?->rolCanonico() === 'DOCENTE'
             && !$this->docentePuedeControlar((int) $validated['id_examen'], (int) $habilitacion->id_estudiante, (int) $idUsuario)) {
             return response()->json([
                 'message' => 'No puede registrar ingresos de estudiantes fuera de sus materias y carreras asignadas.',
@@ -220,6 +224,7 @@ class IngresoController extends Controller
                 'message' => 'El estudiante no se encuentra habilitado para este examen.',
                 'code'    => CodigoErrorVerificacion::NO_HABILITADO->value,
                 'error'   => CodigoErrorVerificacion::NO_HABILITADO->value,
+                'estudiante' => VerificacionResource::datosEstudiante($habilitacion->estudiante),
             ], 403);
         }
 
@@ -283,19 +288,7 @@ class IngresoController extends Controller
                 'code'              => CodigoErrorVerificacion::AULA_INCORRECTA->value,
                 'error'             => CodigoErrorVerificacion::AULA_INCORRECTA->value,
                 'ambiente_asignado' => $validacionAmbiente['ambiente_asignado'],
-                'estudiante'        => $habilitacion->estudiante ? [
-                    'id'                   => $habilitacion->estudiante->id_estudiante,
-                    'id_estudiante'        => $habilitacion->estudiante->id_estudiante,
-                    'nombre'               => $habilitacion->estudiante->nombre,
-                    'nombres'              => $habilitacion->estudiante->nombre,
-                    'apellido'             => $habilitacion->estudiante->apellido,
-                    'apellidos'            => $habilitacion->estudiante->apellido,
-                    'ci'                   => $habilitacion->estudiante->ci,
-                    'codigo_universitario' => $habilitacion->estudiante->codigo_universitario,
-                    'codigo_sis'           => $habilitacion->estudiante->codigo_universitario,
-                    'url_foto'             => $habilitacion->estudiante->foto_url,
-                    'foto_url'             => $habilitacion->estudiante->foto_url,
-                ] : null,
+                'estudiante'        => VerificacionResource::datosEstudiante($habilitacion->estudiante),
             ], 422);
         }
 
@@ -351,7 +344,7 @@ class IngresoController extends Controller
                     ], 422);
                 }
 
-                if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+                if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO'
                     && !$controladorAcceso->puedeAccederAmbiente(
                         (int) $idUsuario,
                         (int) $validated['id_examen'],
@@ -374,6 +367,7 @@ class IngresoController extends Controller
                         'code' => CodigoErrorVerificacion::AULA_INCORRECTA->value,
                         'error' => CodigoErrorVerificacion::AULA_INCORRECTA->value,
                         'ambiente_asignado' => $validacionAmbienteActual['ambiente_asignado'],
+                        'estudiante' => VerificacionResource::datosEstudiante($habilitacionActual->estudiante),
                     ], 422);
                 }
 
@@ -412,6 +406,7 @@ class IngresoController extends Controller
                         'id_estudiante'          => $habilitacionActual->id_estudiante,
                         'id_examen'              => (int) $validated['id_examen'],
                         'id_asignacion_ambiente' => (int) $validated['id_asignacion_ambiente'],
+                        'id_ambiente'            => (int) $asignacionActual->id_ambiente,
                         'id_habilitacion'        => (int) $validated['id_habilitacion'],
                         'tipo_ingreso'           => $tipoIngreso,
                         'id_audit_log_autorizacion_excepcional' => $autorizacionExcepcional?->id_audit_log,
@@ -520,6 +515,7 @@ class IngresoController extends Controller
             'primer_ingreso'            => $horaFormateada,
             'fecha_hora_primer_ingreso' => $isoTimestamp,
             'ambiente'                  => $nombreAmbiente,
+            'estudiante'                => VerificacionResource::datosEstudiante($habilitacion->estudiante),
         ], 409);
     }
 
@@ -533,11 +529,11 @@ class IngresoController extends Controller
             'autorizacionExcepcional.usuario',
         ])->findOrFail($id);
         $usuario = $request->user();
-        if (strtoupper((string) $usuario?->rol?->nombre) === 'DOCENTE'
+        if ($usuario?->rolCanonico() === 'DOCENTE'
             && !$this->docentePuedeControlar((int) $ingreso->id_examen, (int) $ingreso->habilitacion?->id_estudiante, (int) $usuario->id_usuario)) {
             return response()->json(['message' => 'No tiene permisos para consultar este ingreso.'], 403);
         }
-        if (strtoupper((string) $usuario?->rol?->nombre) === 'CONTROL_INGRESO'
+        if ($usuario?->rolCanonico() === 'CONTROL_INGRESO'
             && !$controladorAcceso->puedeAccederAmbiente(
                 (int) $usuario->id_usuario,
                 (int) $ingreso->id_examen,

@@ -4,6 +4,7 @@ import api from "../services/api";
 import EditarUsuarioModal from "../components/usuarios/EditarUsuarioModal";
 import NuevoUsuarioModal from "../components/NuevoUsuarioModal";
 import ConfirmarRevocarModal from "../components/usuarios/ConfirmarRevocarModal";
+import ReenviarConfirmacion from "../components/ReenviarConfirmacion";
 import AsignarMateriasModal from "../components/usuarios/AsignarMateriasModal";
 import VerMateriasDocenteModal from "../components/usuarios/VerMateriasDocenteModal";
 
@@ -597,6 +598,10 @@ export default function Usuarios() {
                               <i className="bi bi-pencil-square me-1"></i>
                               Editar
                             </button>
+
+                            {usuario.estado?.toLowerCase() === "activo" && (
+                              <ReenviarConfirmacion idUsuario={usuario.id_usuario} />
+                            )}
 
                             {usuario.estado?.toLowerCase() === "activo" && (
                               <button

@@ -3,6 +3,8 @@
 namespace Tests\Unit;
 
 use App\Http\Middleware\RoleMiddleware;
+use App\Models\Rol;
+use App\Models\Usuario;
 use Illuminate\Http\Request;
 use Tests\TestCase;
 
@@ -35,19 +37,7 @@ class RoleMiddlewareOperatorAliasTest extends TestCase
 
     private function requestWithRole(string $role): Request
     {
-        $user = new class($role) {
-            public object $rol;
-
-            public function __construct(string $role)
-            {
-                $this->rol = (object) ['nombre' => $role];
-            }
-
-            public function loadMissing(string $relation): self
-            {
-                return $this;
-            }
-        };
+        $user = (new Usuario())->setRelation('rol', new Rol(['nombre' => $role]));
 
         $request = Request::create('/api/test', 'GET');
         $request->setUserResolver(fn () => $user);

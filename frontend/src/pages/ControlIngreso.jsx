@@ -1,16 +1,27 @@
 import React, { useState, useEffect, useRef } from "react";
+import { Link, useLocation } from "react-router-dom";
 import api from "../services/api";
 import StudentCard from "../components/estudiantes/StudentCard";
 import MotivoInhabilitacionModal from "../components/habilitaciones/MotivoInhabilitacionModal";
 import QrScanner from "../components/qr/QrScanner";
 import ModalAmbienteIncorrecto from "../components/habilitaciones/ModalAmbienteIncorrecto";
 import IngresosSesion from "../components/incidencias/IngresosSesion";
-import { getUsuario } from "../utils/auth";
+import { getUsuario, ROLES } from "../utils/auth";
 
-export default function ControlIngreso() {
+export function RutaControlIngreso({ metodoInicial }) {
+  const { pathname, search } = useLocation();
+
+  return <ControlIngreso key={search} busqueda={search} ruta={pathname} metodoInicial={metodoInicial} />;
+}
+
+export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso", metodoInicial = "ci_sis" }) {
+  const parametros = new URLSearchParams(busqueda);
+  const examenSolicitado = parametros.get("examen") ?? parametros.get("id_examen");
+  const ambienteSolicitado = parametros.get("ambiente") ?? parametros.get("id_asignacion_ambiente");
   const [examenes, setExamenes] = useState([]);
+  const [ambitoDenegado, setAmbitoDenegado] = useState(false);
   const [examenSeleccionado, setExamenSeleccionado] = useState("");
-  const [metodo, setMetodo] = useState("ci_sis"); // 'ci_sis' o 'qr'
+  const [metodo, setMetodo] = useState(metodoInicial);
   const [tipoDocumento, setTipoDocumento] = useState("CI");
 
   // Entradas
@@ -58,6 +69,10 @@ export default function ControlIngreso() {
   );
 
   const asignaciones = examenActual?.asignaciones_ambiente || [];
+  const puedeOperar = Boolean(examenActual) &&
+    (operador?.rol !== ROLES.CONTROL_INGRESO || asignaciones.some(
+      (asignacion) => String(asignacion.id_asignacion_ambiente) === asignacionSeleccionada,
+    ));
 
   const cargarIngresosSesion = async () => {
     if (!examenSeleccionado) { setIngresosSesion([]); return; }
@@ -89,12 +104,25 @@ export default function ControlIngreso() {
   const cargarExamenes = async () => {
     try {
       const res = await api.get("/examenes", { params: { per_page: 100 } });
-      const lista = res.data.data || res.data || [];
+      const lista = [...(res.data.data || res.data || [])];
+      for (let page = 2; page <= (res.data.last_page ?? 1); page++) {
+        const respuesta = await api.get("/examenes", { params: { per_page: 100, page } });
+        lista.push(...respuesta.data.data);
+      }
+
+      const examenInicial = lista.find((examen) =>
+        (examenSolicitado === null || String(examen.id_examen) === examenSolicitado) &&
+        (ambienteSolicitado === null || examen.asignaciones_ambiente?.some(
+          (asignacion) => String(asignacion.id_asignacion_ambiente) === ambienteSolicitado,
+        )),
+      );
 
       setExamenes(lista);
 
-      if (lista.length > 0) {
-        setExamenSeleccionado(String(lista[0].id_examen));
+      if (examenInicial) {
+        setExamenSeleccionado(String(examenInicial.id_examen));
+      } else if (examenSolicitado !== null || ambienteSolicitado !== null) {
+        setAmbitoDenegado(true);
       }
     } catch (err) {
       console.error("Error al cargar exámenes:", err);
@@ -102,7 +130,6 @@ export default function ControlIngreso() {
     }
   };
 
-  // Seleccionar el primer ambiente asignado al examen
   useEffect(() => {
     const examen = examenes.find(
       (ex) => String(ex.id_examen) === String(examenSeleccionado),
@@ -110,16 +137,18 @@ export default function ControlIngreso() {
 
     const asignacionesExamen = examen?.asignaciones_ambiente || [];
 
+    const ambienteInicial = asignacionesExamen.find(
+      (asignacion) => String(asignacion.id_asignacion_ambiente) === ambienteSolicitado,
+    ) ?? asignacionesExamen[0];
     setAsignacionSeleccionada(
-      asignacionesExamen.length > 0
-        ? String(asignacionesExamen[0].id_asignacion_ambiente)
-        : "",
+      ambienteInicial ? String(ambienteInicial.id_asignacion_ambiente) : "",
     );
-  }, [examenSeleccionado, examenes]);
+  }, [examenSeleccionado, examenes, ambienteSolicitado]);
 
   // Activar y detener el lector QR integrado.
   // QrScanner administra internamente el acceso y liberación de la cámara.
   const iniciarCamara = () => {
+    if (!puedeOperar) return;
     setErrorCamara(null);
     setCamaraActiva(true);
   };
@@ -147,8 +176,9 @@ export default function ControlIngreso() {
   };
 
   const procesarErrorVerificacion = (err) => {
-    console.error("Error en verificación:", err);
     const responseData = err.response?.data;
+    const codigo = responseData?.code || responseData?.error;
+    console.error("Error en verificación:", err.response?.status, codigo);
 
     // Mostrar la discrepancia en la tarjeta ámbar.
     if (
@@ -178,7 +208,7 @@ export default function ControlIngreso() {
     }
 
     // Mostrar el rechazo aunque la API no envíe una ficha del estudiante.
-    if (responseData?.code === "NO_ASOCIADO") {
+    if (["NO_ASOCIADO", "EXAMEN_NO_CORRESPONDIENTE"].includes(codigo)) {
       const documentoConsultado = metodo === "ci_sis" ? identificador : "QR Ajeno";
       const estudianteFallback = {
         nombre: "Estudiante No Asociado",
@@ -189,7 +219,7 @@ export default function ControlIngreso() {
 
       setResultado({
         metodo,
-        estudiante: responseData.estudiante || estudianteFallback,
+        estudiante: responseData.estudiante ?? estudianteFallback,
         habilitacion: {
           estado: "NO_ASOCIADO",
           motivo: responseData.message || "El estudiante no pertenece a este examen.",
@@ -215,7 +245,7 @@ export default function ControlIngreso() {
       return;
     }
 
-    if (!examenSeleccionado) {
+    if (!puedeOperar) {
       setErrorAlerta("Seleccione una sesión de examen activa.");
       return;
     }
@@ -263,7 +293,7 @@ export default function ControlIngreso() {
       return;
     }
 
-    if (!examenSeleccionado) {
+    if (!puedeOperar) {
       setErrorAlerta("Seleccione una sesión de examen activa.");
       return;
     }
@@ -345,7 +375,7 @@ export default function ControlIngreso() {
   };
 
   const handleConfirmarIngreso = async (verificacion = resultado) => {
-    if (confirmandoIngreso || ingresoConfirmado) return;
+    if (!puedeOperar || confirmandoIngreso || ingresoConfirmado) return;
 
     const idExamen = verificacion?.examen?.id_examen || examenSeleccionado;
 
@@ -479,6 +509,15 @@ export default function ControlIngreso() {
     setResultado(resultadoNormalizado);
     return resultadoNormalizado;
   };
+  if (ambitoDenegado) {
+    return (
+      <div className="alert alert-danger m-3" role="alert">
+        No tienes asignado el examen o el ambiente solicitado.{" "}
+        <Link to={ruta}>Ver mis asignaciones</Link>
+      </div>
+    );
+  }
+
   return (
     <div
       className="container-fluid px-2 py-3 px-md-4"
@@ -505,12 +544,13 @@ export default function ControlIngreso() {
 
       <div className="card border-0 shadow-sm rounded-4 mb-3">
         <div className="card-body p-3">
-          <label className="form-label small fw-bold text-uppercase text-muted mb-1">
+          <label htmlFor="control-examen" className="form-label small fw-bold text-uppercase text-muted mb-1">
             <i className="bi bi-journal-text me-1 text-primary"></i>
             Sesión de Examen Activa
           </label>
 
           <select
+            id="control-examen"
             className="form-select fw-semibold"
             value={examenSeleccionado}
             onChange={(e) => {
@@ -537,11 +577,12 @@ export default function ControlIngreso() {
           </select>
 
           <div className="mt-3">
-            <label className="form-label small fw-bold text-uppercase text-muted">
+            <label htmlFor="control-ambiente" className="form-label small fw-bold text-uppercase text-muted">
               Ambiente asignado
             </label>
 
             <select
+              id="control-ambiente"
               className="form-select"
               value={asignacionSeleccionada}
               onChange={(e) => setAsignacionSeleccionada(e.target.value)}
@@ -675,7 +716,7 @@ export default function ControlIngreso() {
                 <button
                   type="submit"
                   className="btn btn-primary btn-lg w-100 py-3 fw-bold shadow-sm"
-                  disabled={loading || !examenSeleccionado}
+                  disabled={loading || !puedeOperar}
                 >
                   {loading ? (
                     <>
@@ -712,7 +753,7 @@ export default function ControlIngreso() {
                       type="button"
                       className="btn btn-primary btn-lg w-100 py-3 fw-bold mb-3 shadow-sm"
                       onClick={iniciarCamara}
-                      disabled={loading}
+                      disabled={loading || !puedeOperar}
                     >
                       <i className="bi bi-camera-fill me-2"></i>
                       Activar Cámara del Celular
@@ -766,7 +807,7 @@ export default function ControlIngreso() {
                       className="btn btn-outline-primary fw-semibold"
                       type="button"
                       onClick={() => handleVerificarQr()}
-                      disabled={loading || !examenSeleccionado}
+                      disabled={loading || !puedeOperar}
                     >
                       Verificar
                     </button>

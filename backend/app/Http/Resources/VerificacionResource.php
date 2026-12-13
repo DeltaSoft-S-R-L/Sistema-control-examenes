@@ -8,6 +8,7 @@ use App\Services\EstudianteFotoService;
 use App\Services\HabilitacionService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Arr;
 
 class VerificacionResource extends JsonResource
 {
@@ -57,33 +58,15 @@ class VerificacionResource extends JsonResource
             $fechaFormatted = null;
         }
 
-        $urlFoto = null;
-        if ($this->estudiante->foto) {
-            try {
-                $urlFoto = app(EstudianteFotoService::class)->obtenerUrlTemporal(
-                    $this->estudiante->foto->cloudinary_public_id,
-                    $this->estudiante->foto->cloudinary_type,
-                    (int) $this->estudiante->id_estudiante
-                );
-            } catch (\Throwable $e) {
-                report($e);
-            }
-        }
         $habilitacion = HabilitacionService::verificarHabilitacion(
             $this->estudiante,
             $this->examen
         );
         return [
             'metodo' => $this->metodo,
-            'estudiante' => [
-                'id'         => (int) $this->estudiante->id_estudiante,
-                'nombres'    => (string) $this->estudiante->nombre,
-                'apellidos'  => (string) $this->estudiante->apellido,
-                'ci'         => (string) $this->estudiante->ci,
-                'codigo_sis' => (string) $this->estudiante->codigo_universitario,
-                'url_foto'   => $urlFoto,
-                'foto_url'   => $urlFoto,
-            ],
+            'estudiante' => Arr::only(self::datosEstudiante($this->estudiante), [
+                'id', 'nombres', 'apellidos', 'ci', 'codigo_sis', 'url_foto', 'foto_url',
+            ]),
             'examen' => [
                 'id'         => (int) $this->examen->id_examen,
                 'asignatura' => (string) ($this->examen->asignatura?->nombre ?? ''),
@@ -91,6 +74,43 @@ class VerificacionResource extends JsonResource
                 'hora'       => (string) $this->examen->hora_inicio,
             ],
             'habilitacion' => $habilitacion,
+        ];
+    }
+
+    /** @return array<string, int|string|null>|null */
+    public static function datosEstudiante(?Estudiante $estudiante): ?array
+    {
+        if ($estudiante === null) {
+            return null;
+        }
+
+        $id = (int) $estudiante->id_estudiante;
+        $foto = $estudiante->foto;
+        $urlFoto = null;
+        if ($foto) {
+            try {
+                $urlFoto = app(EstudianteFotoService::class)->obtenerUrlTemporal(
+                    $foto->cloudinary_public_id,
+                    $foto->cloudinary_type,
+                    $id
+                );
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        return [
+            'id'                   => $id,
+            'id_estudiante'        => $id,
+            'nombre'               => (string) $estudiante->nombre,
+            'nombres'              => (string) $estudiante->nombre,
+            'apellido'             => (string) $estudiante->apellido,
+            'apellidos'            => (string) $estudiante->apellido,
+            'ci'                   => (string) $estudiante->ci,
+            'codigo_universitario' => (string) $estudiante->codigo_universitario,
+            'codigo_sis'           => (string) $estudiante->codigo_universitario,
+            'url_foto'             => $urlFoto,
+            'foto_url'             => $urlFoto,
         ];
     }
 }

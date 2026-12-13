@@ -28,7 +28,7 @@ class NormaController extends Controller
             ], 404);
         }
 
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+        if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO'
             && !$controladorAcceso->puedeAccederExamen((int) $request->user()->id_usuario, (int) $examen->id_examen)) {
             return response()->json(['message' => 'No tiene permisos para consultar las normas de este examen.'], 403);
         }
@@ -41,7 +41,7 @@ class NormaController extends Controller
         $query = NormaExamen::with(['estudiante', 'creador'])
             ->where('id_examen', $examen->id_examen);
 
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO') {
+        if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO') {
             $asignaciones = $controladorAcceso->asignacionesAmbiente(
                 (int) $request->user()->id_usuario,
                 (int) $examen->id_examen

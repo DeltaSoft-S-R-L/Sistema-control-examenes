@@ -14,7 +14,6 @@ class CuentaEstudianteService
      * Crea una cuenta para un estudiante existente.
      *
      * Debe ejecutarse dentro de una transacción.
-     * No envía correos.
      *
      * @return Usuario|null
      */
@@ -40,13 +39,9 @@ class CuentaEstudianteService
         $sis = trim((string) $estudiante->codigo_universitario);
         $ci = trim((string) $estudiante->ci);
 
-        // El correo es necesario para registrar la cuenta
-        // y enviar las instrucciones de acceso.
         if ($correo === '' || !filter_var($correo, FILTER_VALIDATE_EMAIL)) {
-    throw new RuntimeException(
-        'El estudiante debe tener un correo electrónico válido.'
-    );
-}
+            throw new RuntimeException('El estudiante debe tener un correo electrónico válido.');
+        }
 
         if ($sis === '') {
             throw new RuntimeException(
@@ -97,6 +92,7 @@ class CuentaEstudianteService
         // Vincular la cuenta con el estudiante.
         $estudiante->id_usuario = $usuario->id_usuario;
         $estudiante->save();
+        app(ConfirmacionRegistroService::class)->enviarAlConfirmar($usuario);
 
         return $usuario;
     }

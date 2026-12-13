@@ -23,6 +23,7 @@ class EstudianteFotoTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['services.cloudinary.cloud_name' => null]);
         Storage::fake('local');
 
         $rol = Rol::firstOrCreate(['nombre' => 'ESTUDIANTE'], ['descripcion' => 'Estudiante']);

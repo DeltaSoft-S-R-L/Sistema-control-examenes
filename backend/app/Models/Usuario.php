@@ -61,6 +61,11 @@ class Usuario extends Authenticatable
         return $this->password_hash;
     }
 
+    public function rolCanonico(): string
+    {
+        return Rol::canonico($this->rol?->nombre);
+    }
+
     public function rol()
     {
         return $this->belongsTo(Rol::class, 'id_rol', 'id_rol');

@@ -366,7 +366,7 @@ class AsociarEstudianteExamenTest extends TestCase
      */
     public function test_estado_no_habilitado_acepta_motivo_opcional_y_persiste_correctamente(): void
     {
-        // El backlog permite inhabilitar sin detalle; el tipo queda en OTRO.
+        // El detalle es opcional en la solicitud y se completa al persistir.
         $responseSinMotivo = $this->postJson('/api/habilitaciones', [
             'id_examen'     => $this->examen1->id_examen,
             'id_estudiante' => $this->estudiante1->id_estudiante,
@@ -375,7 +375,8 @@ class AsociarEstudianteExamenTest extends TestCase
 
         $responseSinMotivo->assertStatus(201)
             ->assertJsonPath('estado', 'NO_HABILITADO')
-            ->assertJsonPath('motivo_tipo', 'OTRO');
+            ->assertJsonPath('motivo_tipo', 'OTRO')
+            ->assertJsonPath('motivo_detalle', 'Motivo no especificado.');
 
         // Si se envía detalle, también queda persistido.
         $responseConMotivo = $this->postJson('/api/habilitaciones', [
@@ -394,7 +395,7 @@ class AsociarEstudianteExamenTest extends TestCase
             'id_examen'     => $this->examen1->id_examen,
             'estado'        => 'NO_HABILITADO',
             'motivo_tipo'   => 'OTRO',
-            'motivo_detalle' => null,
+            'motivo_detalle' => 'Motivo no especificado.',
         ]);
         $this->assertDatabaseHas('habilitacion', [
             'id_estudiante' => $this->estudiante2->id_estudiante,

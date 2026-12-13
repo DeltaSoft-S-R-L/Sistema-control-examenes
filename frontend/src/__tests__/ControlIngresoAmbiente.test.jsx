@@ -1,8 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
-import ControlIngreso from '../pages/ControlIngreso';
+import { MemoryRouter } from 'react-router-dom';
+import ControlIngreso, { RutaControlIngreso } from '../pages/ControlIngreso';
+import VerificacionMovil from '../pages/VerificacionMovil';
 import StudentCard from '../components/estudiantes/StudentCard';
 import api from '../services/api';
 
@@ -84,5 +86,89 @@ describe('HU-179: tarjeta ámbar por discrepancia de aula', () => {
     expect(screen.getByText(/Aula 5/i)).toBeInTheDocument();
     expect(screen.getByText(/Ubicación:/i)).toBeInTheDocument();
     expect(screen.queryByText(/Bloque:/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('Issue #240: alcance del personal de control en puerta', () => {
+  const examenesAsignados = [
+    {
+      id_examen: 1,
+      nombre: 'Examen Uno',
+      asignaciones_ambiente: [{ id_asignacion_ambiente: 10, ambiente: { nombre: 'Aula A' } }],
+    },
+    {
+      id_examen: 2,
+      nombre: 'Examen Dos',
+      asignaciones_ambiente: [{ id_asignacion_ambiente: 20, ambiente: { nombre: 'Aula C' } }],
+    },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.setItem('usuario', JSON.stringify({ rol: 'CONTROL_INGRESO' }));
+    api.get.mockImplementation(async (url) => ({
+      data: { data: url === '/examenes' ? examenesAsignados : [] },
+    }));
+  });
+
+  afterEach(() => localStorage.clear());
+
+  it('muestra solo el catálogo autorizado y permite alternar entre sus dos ámbitos', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={['/control-ingreso']}><RutaControlIngreso /></MemoryRouter>);
+    await screen.findByRole('option', { name: 'Aula A' });
+
+    const examen = screen.getByRole('combobox', { name: /sesión de examen/i });
+    const ambiente = screen.getByRole('combobox', { name: /ambiente asignado/i });
+    expect(examen.options).toHaveLength(2);
+    expect(ambiente.options).toHaveLength(1);
+    expect(ambiente).toHaveValue('10');
+    expect(screen.queryByRole('option', { name: /Aula B|Examen Tres/i })).toBeNull();
+
+    await user.selectOptions(examen, '2');
+    expect(ambiente).toHaveValue('20');
+    expect(ambiente.options).toHaveLength(1);
+    expect(screen.queryByRole('option', { name: 'Aula A' })).toBeNull();
+    expect(screen.getByRole('button', { name: /verificar estudiante/i })).toBeEnabled();
+  });
+
+  it.each([
+    '/control-ingreso?examen=3',
+    '/control-ingreso?examen=1&ambiente=99',
+    '/control-ingreso?examen=1&ambiente=20',
+  ])('deniega la URL %s y no consulta ingresos ni inicia verificaciones', async (url) => {
+    render(<MemoryRouter initialEntries={[url]}><RutaControlIngreso /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no tienes asignado/i);
+    expect(screen.queryByRole('button', { name: /verificar|escanear/i })).toBeNull();
+    expect(api.get.mock.calls.map(([ruta]) => ruta)).toEqual(['/examenes']);
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('abre un ámbito autorizado desde la URL y evita operar antes de cargarlo', async () => {
+    render(<MemoryRouter initialEntries={['/control-ingreso?examen=2&ambiente=20']}>
+      <RutaControlIngreso />
+    </MemoryRouter>);
+
+    expect(screen.getByRole('button', { name: /verificar estudiante/i })).toBeDisabled();
+    await screen.findByRole('option', { name: 'Aula C' });
+    expect(screen.getByRole('combobox', { name: /sesión de examen/i })).toHaveValue('2');
+    expect(screen.getByRole('combobox', { name: /ambiente asignado/i })).toHaveValue('20');
+    expect(api.get.mock.calls.map(([ruta]) => ruta)).toEqual(['/examenes', '/ingresos?id_examen=2']);
+  });
+
+  it('aplica el mismo filtro y bloqueo en la ruta móvil', async () => {
+    const vista = render(<MemoryRouter initialEntries={['/verificacion-movil?examen=2&ambiente=20']}>
+      <VerificacionMovil />
+    </MemoryRouter>);
+    await screen.findByRole('option', { name: 'Aula C' });
+    expect(screen.getByRole('button', { name: /activar cámara del celular/i })).toBeEnabled();
+    expect(screen.queryByRole('option', { name: 'Aula A' })).toBeNull();
+    vista.unmount();
+
+    render(<MemoryRouter initialEntries={['/verificacion-movil?examen=2&ambiente=10']}>
+      <VerificacionMovil />
+    </MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no tienes asignado/i);
+    expect(screen.queryByRole('button', { name: /activar cámara/i })).toBeNull();
   });
 });

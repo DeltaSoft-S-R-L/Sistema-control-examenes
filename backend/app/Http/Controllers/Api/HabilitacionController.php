@@ -18,6 +18,8 @@ use Illuminate\Support\Carbon;
 
 class HabilitacionController extends Controller
 {
+    private const MOTIVO_DETALLE_POR_DEFECTO = 'Motivo no especificado.';
+
     public function index(Request $request)
     {
         $datos = $request->validate([
@@ -78,6 +80,7 @@ class HabilitacionController extends Controller
 
         if ($data['estado'] === 'NO_HABILITADO') {
             $data['motivo_tipo'] = strtoupper($data['motivo_tipo'] ?? 'OTRO');
+            $data['motivo_detalle'] ??= self::MOTIVO_DETALLE_POR_DEFECTO;
             $data['inhabilitado_por'] = auth()->id();
             $data['inhabilitado_at'] = now();
         } else {
@@ -124,7 +127,7 @@ class HabilitacionController extends Controller
 
         if ($estado === 'NO_HABILITADO') {
             $motivo_tipo = strtoupper($data['motivo_tipo'] ?? 'OTRO');
-            $motivo_detalle = $data['motivo_detalle'] ?? null;
+            $motivo_detalle = $data['motivo_detalle'] ?? self::MOTIVO_DETALLE_POR_DEFECTO;
             $inhabilitado_por = auth()->id();
             $inhabilitado_at = now();
         }
@@ -234,7 +237,7 @@ class HabilitacionController extends Controller
         $habilitacion = Habilitacion::findOrFail($id);
         $usuario = $request->user();
         $usuario->loadMissing('rol');
-        $rol = strtoupper((string) $usuario->rol?->nombre);
+        $rol = $usuario->rolCanonico();
 
         // Retrocompatibilidad frontend
         if ($request->has('motivo') && !$request->has('motivo_detalle')) {
@@ -266,6 +269,7 @@ class HabilitacionController extends Controller
 
         if ($estadoActual === 'NO_HABILITADO') {
             $data['motivo_tipo'] = strtoupper($data['motivo_tipo'] ?? $habilitacion->motivo_tipo ?? 'OTRO');
+            $data['motivo_detalle'] ??= $habilitacion->motivo_detalle ?? self::MOTIVO_DETALLE_POR_DEFECTO;
             // Solo registrar quién y cuándo si apenas lo estamos inhabilitando
             if ($habilitacion->estado !== 'NO_HABILITADO') {
                 $data['inhabilitado_por'] = auth()->id();
@@ -335,7 +339,7 @@ class HabilitacionController extends Controller
         }
 
         $usuario->loadMissing('rol');
-        $rol = strtoupper((string) $usuario->rol?->nombre);
+        $rol = $usuario->rolCanonico();
 
         if ($rol !== 'DOCENTE') {
             return false;
@@ -361,6 +365,12 @@ class HabilitacionController extends Controller
         ControladorAccesoService $controladorAcceso
     ): \Illuminate\Http\JsonResponse
     {
+        $usuario = $request->user();
+        $esControlador = $usuario?->rolCanonico() === 'CONTROL_INGRESO';
+        if ($esControlador && !$controladorAcceso->puedeAccederExamen((int) $usuario->id_usuario, (int) $examen)) {
+            return response()->json(['message' => 'No tiene asignado este examen.'], 403);
+        }
+
         $habilitacion = Habilitacion::query()
             ->select([
                 'habilitacion.*',
@@ -378,9 +388,9 @@ class HabilitacionController extends Controller
             ], 404);
         }
 
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+        if ($esControlador
             && !$controladorAcceso->puedeAccederAmbiente(
-                (int) $request->user()->id_usuario,
+                (int) $usuario->id_usuario,
                 (int) $habilitacion->id_examen,
                 (int) $habilitacion->id_asignacion_ambiente
             )) {

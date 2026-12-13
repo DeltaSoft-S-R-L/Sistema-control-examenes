@@ -2,6 +2,7 @@
 import api from "../services/api";
 import ImportarEstudiantesModal from "../components/estudiantes/ImportarEstudiantesModal";
 import EditarEstudianteModal from "../components/estudiantes/EditarEstudianteModal";
+import ReenviarConfirmacion from "../components/ReenviarConfirmacion";
 import NuevoEstudianteModal from "../components/estudiantes/NuevoEstudianteModal";
 
 export default function Estudiantes() {
@@ -410,15 +411,20 @@ export default function Estudiantes() {
 
                       <td className="text-center">
                         {esAdministrador ? (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-primary"
-                            onClick={() => abrirEditar(est)}
-                            title="Editar estudiante"
-                          >
-                            <i className="bi bi-pencil-square me-1"></i>
-                            Editar
-                          </button>
+                          <div className="d-inline-flex flex-wrap gap-2 justify-content-center">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-primary"
+                              onClick={() => abrirEditar(est)}
+                              title="Editar estudiante"
+                            >
+                              <i className="bi bi-pencil-square me-1"></i>
+                              Editar
+                            </button>
+                            {est.usuario?.id_usuario && est.estado === "ACTIVO" && (
+                              <ReenviarConfirmacion idUsuario={est.usuario.id_usuario} />
+                            )}
+                          </div>
                         ) : (
                           <span className="text-muted small">
                             Solo consulta

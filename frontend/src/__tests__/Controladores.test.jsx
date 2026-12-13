@@ -40,20 +40,21 @@ describe('Personal de control de ingreso', () => {
       estado: 'ACTIVO',
       asignaciones_controlador_count: 0,
     }] } });
-    mockPost.mockResolvedValue({ data: { message: 'Controlador creado y notificado.' } });
-    const user = await import('@testing-library/user-event').then((module) => module.default.setup());
+    mockPost.mockResolvedValue({ data: { message: 'Personal de control creado correctamente.' } });
     render(<MemoryRouter><Controladores /></MemoryRouter>);
 
     expect(await screen.findByText('Ana Paredes')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Nuevo controlador' }));
-    await user.type(screen.getByLabelText('Nombre'), 'Luis');
-    await user.type(screen.getByLabelText('Apellido'), 'Vega');
-    await user.type(screen.getByLabelText('Correo electrónico'), 'luis@umss.edu.bo');
-    await user.type(screen.getByLabelText('Usuario'), 'luis_vega');
-    await user.click(screen.getByRole('button', { name: 'Crear controlador' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo controlador' }));
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Luis' } });
+    fireEvent.change(screen.getByLabelText('Apellido'), { target: { value: 'Vega' } });
+    fireEvent.change(screen.getByLabelText('Correo electrónico'), { target: { value: 'luis@umss.edu.bo' } });
+    fireEvent.change(screen.getByLabelText('Usuario'), { target: { value: 'luis_vega' } });
+    fireEvent.change(screen.getByLabelText('Contraseña inicial'), { target: { value: 'Inicial2026' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear controlador' }));
 
     await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/docente/controladores', {
       nombre: 'Luis', apellido: 'Vega', correo: 'luis@umss.edu.bo', username: 'luis_vega',
+      password: 'Inicial2026',
     }));
     expect(mockPost.mock.calls[0][1]).not.toHaveProperty('id_rol');
   });
