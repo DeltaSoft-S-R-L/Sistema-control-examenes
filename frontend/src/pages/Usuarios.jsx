@@ -43,12 +43,15 @@ export default function Usuarios() {
   const solicitudActual = useRef(0);
   const [recargarUsuarios, setRecargarUsuarios] = useState(0);
   const idRolDocente = rolesDisponibles.find((rol) => rol.nombre === "DOCENTE")?.id_rol;
-  const mostrarFiltrosAcademicos = Boolean(idRolDocente) && String(filtroRol) === String(idRolDocente);
+  const filtrandoDocentes = Boolean(idRolDocente) && String(filtroRol) === String(idRolDocente);
+  const mostrarFiltrosAcademicos = filtrandoDocentes || rolesDisponibles.some((rol) =>
+    rol.nombre === "CONTROL_INGRESO" && String(rol.id_rol) === String(filtroRol)
+  );
 
   const paramsReporteDocentes = new URLSearchParams();
-  if (idFacultad) paramsReporteDocentes.set("id_facultad", idFacultad);
-  if (idCarrera) paramsReporteDocentes.set("id_carrera", idCarrera);
-  if (idAsignatura) paramsReporteDocentes.set("id_asignatura", idAsignatura);
+  if (filtrandoDocentes && idFacultad) paramsReporteDocentes.set("id_facultad", idFacultad);
+  if (filtrandoDocentes && idCarrera) paramsReporteDocentes.set("id_carrera", idCarrera);
+  if (filtrandoDocentes && idAsignatura) paramsReporteDocentes.set("id_asignatura", idAsignatura);
   if (buscar.trim()) paramsReporteDocentes.set("buscar", buscar.trim());
   const filtrosReporteDocentes = paramsReporteDocentes.toString();
   const rutaReporteDocentes = `/reportes/docentes${filtrosReporteDocentes ? `?${filtrosReporteDocentes}` : ""}`;
@@ -564,62 +567,70 @@ export default function Usuarios() {
                         </td>
 
                         <td className="px-4 text-end">
-                          <div className="d-flex justify-content-end gap-2">
+                          <div className="d-inline-grid gap-1" role="group" aria-label="Acciones del usuario"
+                            style={{ gridTemplateColumns: "repeat(5, 2rem)", gridAutoRows: "2rem" }}>
                             {rol === "DOCENTE" && (
                               <>
                                 <button
                                   type="button"
-                                  className="btn btn-sm btn-outline-info"
+                                  className="btn btn-sm btn-outline-info d-grid p-0"
+                                  style={{ gridColumn: 1, gridRow: 1, placeItems: "center" }}
+                                  aria-label="Ver"
                                   onClick={() => abrirVerMaterias(usuario)}
                                   title="Ver materias asignadas"
                                 >
-                                  <i className="bi bi-eye me-1"></i>
-                                  Ver
+                                  <i className="bi bi-eye" aria-hidden="true" />
                                 </button>
 
                                 <button
                                   type="button"
-                                  className="btn btn-sm btn-outline-success"
+                                  className="btn btn-sm btn-outline-success d-grid p-0"
+                                  style={{ gridColumn: 2, gridRow: 1, placeItems: "center" }}
+                                  aria-label="Materias"
                                   onClick={() => abrirMaterias(usuario)}
                                   title="Asignar materias"
                                 >
-                                  <i className="bi bi-book me-1"></i>
-                                  Materias
+                                  <i className="bi bi-book" aria-hidden="true" />
                                 </button>
                               </>
                             )}
 
                             <button
                               type="button"
-                              className="btn btn-sm btn-outline-primary"
+                              className="btn btn-sm btn-outline-primary d-grid p-0"
+                              style={{ gridColumn: 3, gridRow: 1, placeItems: "center" }}
+                              aria-label="Editar"
                               onClick={() => abrirEdicion(usuario)}
+                              title="Editar usuario"
                             >
-                              <i className="bi bi-pencil-square me-1"></i>
-                              Editar
+                              <i className="bi bi-pencil-square" aria-hidden="true" />
                             </button>
 
                             {usuario.estado?.toLowerCase() === "activo" && (
                               <button
                                 type="button"
-                                className="btn btn-sm btn-outline-danger"
+                                className="btn btn-sm btn-outline-danger d-grid p-0"
+                                style={{ gridColumn: 4, gridRow: 1, placeItems: "center" }}
+                                aria-label="Revocar acceso"
                                 onClick={() => abrirRevocacion(usuario)}
                                 title="Revocar acceso de la cuenta"
                               >
-                                <i className="bi bi-person-x-fill me-1"></i>
-                                Revocar acceso
+                                <i className="bi bi-person-x-fill" aria-hidden="true" />
                               </button>
                             )}
 
                             <button
                               type="button"
-                              className="btn btn-sm btn-outline-danger"
+                              className="btn btn-sm btn-outline-danger d-grid p-0"
+                              style={{ gridColumn: 5, gridRow: 1, placeItems: "center" }}
+                              aria-label="Eliminar"
                               onClick={() => eliminarUsuario(usuario)}
                               disabled={eliminandoUsuario === usuario.id_usuario}
                               title="Eliminar cuenta"
                             >
                               {eliminandoUsuario === usuario.id_usuario ? (
                                 <span className="spinner-border spinner-border-sm" role="status" aria-label="Eliminando" />
-                              ) : <><i className="bi bi-trash me-1" aria-hidden="true" />Eliminar</>}
+                              ) : <i className="bi bi-trash" aria-hidden="true" />}
                             </button>
                           </div>
                         </td>

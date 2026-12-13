@@ -4,6 +4,7 @@
 -- IMPORTANTE: antes de producción, revisar/eliminar los registros de prueba
 -- si se desea una base inicial completamente vacía.
 
+SET client_encoding = 'UTF8';
 SET TIME ZONE 'America/La_Paz';
 
 

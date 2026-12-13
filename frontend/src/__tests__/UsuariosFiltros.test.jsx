@@ -16,7 +16,7 @@ vi.mock('../services/api', () => ({
 
 import Usuarios from '../pages/Usuarios';
 
-describe('filtros de docentes por carrera', () => {
+describe('filtros académicos de usuarios', () => {
   beforeEach(() => {
     mockGet.mockReset();
     mockGet.mockImplementation((path, config) => {
@@ -24,6 +24,7 @@ describe('filtros de docentes por carrera', () => {
         return Promise.resolve({ data: [
           { id_rol: 1, nombre: 'ADMINISTRADOR' },
           { id_rol: 2, nombre: 'DOCENTE' },
+          { id_rol: 3, nombre: 'CONTROL_INGRESO' },
         ] });
       }
       if (path === '/facultades') {
@@ -44,10 +45,10 @@ describe('filtros de docentes por carrera', () => {
 
   afterEach(() => cleanup());
 
-  it('carga filtros encadenados y envía todos los criterios junto a nombre/apellido', async () => {
+  it.each(['2', '3'])('envía los filtros académicos y de búsqueda para el rol %s', async (rol) => {
     render(<MemoryRouter><Usuarios /></MemoryRouter>);
 
-    fireEvent.change(await screen.findByLabelText('Filtrar por rol'), { target: { value: '2' } });
+    fireEvent.change(await screen.findByLabelText('Filtrar por rol'), { target: { value: rol } });
     const facultad = await screen.findByLabelText('Facultad');
     fireEvent.change(facultad, { target: { value: '1' } });
 
@@ -68,7 +69,7 @@ describe('filtros de docentes por carrera', () => {
         if (!path.startsWith('/usuarios?')) return false;
         const params = new URLSearchParams(path.split('?')[1]);
         return params.get('buscar') === 'Quispe'
-          && params.get('rol') === '2'
+          && params.get('rol') === rol
           && params.get('id_facultad') === '1'
           && params.get('id_carrera') === '10'
           && params.get('id_asignatura') === '100';

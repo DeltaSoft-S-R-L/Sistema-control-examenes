@@ -94,22 +94,38 @@ class UsuarioController extends Controller
             ->contains(fn ($valor) => $valor !== null && $valor !== '');
 
         if ($aplicaFiltroAcademico) {
-            $query->whereHas('rol', fn ($rolQuery) => $rolQuery->where('nombre', 'DOCENTE'));
-            $query->whereExists(function ($asignaciones) use ($filtros) {
-                $asignaciones->selectRaw('1')
-                    ->from('docente_asignatura as da')
-                    ->join('carrera as c', 'c.id_carrera', '=', 'da.id_carrera')
-                    ->whereColumn('da.id_usuario', 'usuario.id_usuario');
+            $filtrarAsignaciones = function ($asignaciones, string $tablaMateria) use ($filtros) {
+                foreach (['id_facultad' => 'c.id_facultad', 'id_carrera' => 'c.id_carrera',
+                    'id_asignatura' => "$tablaMateria.id_asignatura"] as $filtro => $columna) {
+                    if (!empty($filtros[$filtro])) {
+                        $asignaciones->where($columna, $filtros[$filtro]);
+                    }
+                }
+            };
 
-                if (!empty($filtros['id_facultad'])) {
-                    $asignaciones->where('c.id_facultad', $filtros['id_facultad']);
-                }
-                if (!empty($filtros['id_carrera'])) {
-                    $asignaciones->where('da.id_carrera', $filtros['id_carrera']);
-                }
-                if (!empty($filtros['id_asignatura'])) {
-                    $asignaciones->where('da.id_asignatura', $filtros['id_asignatura']);
-                }
+            $query->where(function ($usuarios) use ($filtrarAsignaciones) {
+                $usuarios->where(function ($docentes) use ($filtrarAsignaciones) {
+                    $docentes->whereHas('rol', fn ($rol) => $rol->where('nombre', 'DOCENTE'))
+                        ->whereExists(function ($asignaciones) use ($filtrarAsignaciones) {
+                            $asignaciones->selectRaw('1')
+                                ->from('docente_asignatura as da')
+                                ->join('carrera as c', 'c.id_carrera', '=', 'da.id_carrera')
+                                ->whereColumn('da.id_usuario', 'usuario.id_usuario');
+                            $filtrarAsignaciones($asignaciones, 'da');
+                        });
+                })->orWhere(function ($controladores) use ($filtrarAsignaciones) {
+                    $controladores->whereHas('rol', fn ($rol) => $rol->where('nombre', 'CONTROL_INGRESO'))
+                        ->whereExists(function ($asignaciones) use ($filtrarAsignaciones) {
+                            $asignaciones->selectRaw('1')
+                                ->from('controlador_examen as ce')
+                                ->join('examen as e', 'e.id_examen', '=', 'ce.id_examen')
+                                ->join('carrera_asignatura as ca', 'ca.id_asignatura', '=', 'e.id_asignatura')
+                                ->join('carrera as c', 'c.id_carrera', '=', 'ca.id_carrera')
+                                ->whereColumn('ce.id_usuario', 'usuario.id_usuario')
+                                ->whereNull('e.deleted_at');
+                            $filtrarAsignaciones($asignaciones, 'e');
+                        });
+                });
             });
         }
 
@@ -161,7 +177,6 @@ class UsuarioController extends Controller
                 'required',
                 'email',
                 'max:150',
-                'regex:/^[^@\s]+@(umss\.edu\.bo|gmail\.com)$/i',
                 Rule::unique('usuario', 'correo')->whereNull('deleted_at')
                     ->ignore($usuario->id_usuario, 'id_usuario'),
             ],

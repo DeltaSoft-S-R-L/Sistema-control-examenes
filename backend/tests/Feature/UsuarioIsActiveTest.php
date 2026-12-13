@@ -240,7 +240,7 @@ class UsuarioIsActiveTest extends TestCase
             [
                 'nombre'    => 'Carlos',
                 'apellido'  => 'Modificado',
-                'correo'    => 'carlos.activo@umss.edu.bo',
+                'correo'    => 'carlos.activo@example.org',
                 'username'  => 'carlos_activo',
                 'id_rol'    => $this->rolDocente->id_rol,
                 'is_active' => false,
@@ -249,6 +249,7 @@ class UsuarioIsActiveTest extends TestCase
         );
 
         $response->assertStatus(200)
+            ->assertJsonPath('correo', 'carlos.activo@example.org')
             ->assertJsonPath('is_active', false)
             ->assertJsonPath('estado', 'REVOCADO');
 

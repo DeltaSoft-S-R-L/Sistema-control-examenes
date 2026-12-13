@@ -43,22 +43,6 @@ export default function VerMateriasDocenteModal({
 
   if (!mostrar || !docente) return null;
 
-  const materiasPorCarrera = materias.reduce((grupos, materia) => {
-    const idCarrera = materia.id_carrera;
-
-    if (!grupos[idCarrera]) {
-      grupos[idCarrera] = {
-        nombre: materia.carrera,
-        materias: [],
-      };
-    }
-
-    grupos[idCarrera].materias.push(materia);
-    return grupos;
-  }, {});
-
-  const carreras = Object.values(materiasPorCarrera);
-
   return (
     <div
       className="modal d-block"
@@ -118,37 +102,22 @@ export default function VerMateriasDocenteModal({
               </div>
             ) : (
               <>
-                {carreras.map((carrera) => (
-                  <div
-                    className="card border mb-3"
-                    key={carrera.nombre}
-                  >
-                    <div className="card-header bg-light d-flex justify-content-between align-items-center">
-                      <strong>{carrera.nombre}</strong>
-                      <span className="badge text-bg-secondary">
-                        {carrera.materias.length}{" "}
-                        {carrera.materias.length === 1
-                          ? "materia"
-                          : "materias"}
-                      </span>
-                    </div>
-
-                    <ul className="list-group list-group-flush">
-                      {carrera.materias.map((materia) => (
-                        <li
-                          className="list-group-item"
-                          key={`${materia.id_carrera}-${materia.id_asignatura}`}
-                        >
-                          <i className="bi bi-book me-2 text-primary"></i>
-                          <span className="text-muted me-2">
-                            {materia.codigo}
-                          </span>
-                          {materia.asignatura}
-                        </li>
+                <div className="table-responsive mb-3">
+                  <table className="table table-sm align-middle mb-0">
+                    <thead>
+                      <tr><th scope="col">Código</th><th scope="col">Materia</th><th scope="col">Carrera</th></tr>
+                    </thead>
+                    <tbody>
+                      {materias.map((materia) => (
+                        <tr key={`${materia.id_carrera}-${materia.id_asignatura}`}>
+                          <td>{materia.codigo}</td>
+                          <td>{materia.asignatura}</td>
+                          <td>{materia.carrera}</td>
+                        </tr>
                       ))}
-                    </ul>
-                  </div>
-                ))}
+                    </tbody>
+                  </table>
+                </div>
 
                 <div className="d-flex justify-content-between border-top pt-3">
                   <span className="fw-semibold">

@@ -99,6 +99,20 @@ private function esAdministrador(Request $request): bool
         }
     }
 
+    if ($request->filled('id_facultad')) {
+        $filtro = $request->validate([
+            'id_facultad' => ['required', 'integer', 'exists:facultad,id_facultad'],
+        ]);
+        $query->whereHas('carrera', fn ($carrera) => $carrera->where('id_facultad', $filtro['id_facultad']));
+    }
+
+    if ($request->filled('id_carrera')) {
+        $filtro = $request->validate([
+            'id_carrera' => ['required', 'integer', 'exists:carrera,id_carrera'],
+        ]);
+        $query->where('estudiante.id_carrera', $filtro['id_carrera']);
+    }
+
     if ($request->filled('estado')) {
         $query->where('estado', $request->estado);
     }
@@ -106,11 +120,13 @@ private function esAdministrador(Request $request): bool
     if ($request->filled('buscar')) {
         $buscar = $request->buscar;
 
-        $query->where(function ($q) use ($buscar) {
-            $q->where('nombre', 'ilike', "%{$buscar}%")
-                ->orWhere('apellido', 'ilike', "%{$buscar}%")
-                ->orWhere('ci', 'ilike', "%{$buscar}%")
-                ->orWhere('codigo_universitario', 'ilike', "%{$buscar}%");
+        $operador = DB::getDriverName() === 'pgsql' ? 'ilike' : 'like';
+        $query->where(function ($q) use ($buscar, $operador) {
+            $q->where('nombre', $operador, "%{$buscar}%")
+                ->orWhere('apellido', $operador, "%{$buscar}%")
+                ->orWhere('ci', $operador, "%{$buscar}%")
+                ->orWhere('codigo_universitario', $operador, "%{$buscar}%")
+                ->orWhere('correo', $operador, "%{$buscar}%");
         });
     }
 
