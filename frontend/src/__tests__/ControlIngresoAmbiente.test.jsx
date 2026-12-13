@@ -153,7 +153,9 @@ describe('Issue #240: alcance del personal de control en puerta', () => {
     await screen.findByRole('option', { name: 'Aula C' });
     expect(screen.getByRole('combobox', { name: /sesión de examen/i })).toHaveValue('2');
     expect(screen.getByRole('combobox', { name: /ambiente asignado/i })).toHaveValue('20');
-    expect(api.get.mock.calls.map(([ruta]) => ruta)).toEqual(['/examenes', '/ingresos?id_examen=2']);
+    await waitFor(() => {
+      expect(api.get.mock.calls.map(([ruta]) => ruta)).toEqual(['/examenes', '/ingresos?id_examen=2']);
+    });
   });
 
   it('aplica el mismo filtro y bloqueo en la ruta móvil', async () => {
