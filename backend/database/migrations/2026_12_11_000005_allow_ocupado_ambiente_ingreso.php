@@ -15,9 +15,6 @@ return new class extends Migration
             return;
         }
 
-        DB::statement('ALTER TABLE public.ambiente DROP CONSTRAINT IF EXISTS ck_ambiente_estado');
-        DB::statement("ALTER TABLE public.ambiente ADD CONSTRAINT ck_ambiente_estado CHECK (estado IN ('DISPONIBLE', 'NO_DISPONIBLE', 'OCUPADO'))");
-
         $this->actualizarValidacionIngreso(self::CONDICION_ANTERIOR, self::CONDICION_ACTUAL);
     }
 
@@ -26,9 +23,6 @@ return new class extends Migration
         if (DB::getDriverName() !== 'pgsql') {
             return;
         }
-
-        DB::statement('ALTER TABLE public.ambiente DROP CONSTRAINT IF EXISTS ck_ambiente_estado');
-        DB::statement("ALTER TABLE public.ambiente ADD CONSTRAINT ck_ambiente_estado CHECK (estado IN ('DISPONIBLE', 'NO_DISPONIBLE'))");
 
         $this->actualizarValidacionIngreso(self::CONDICION_ACTUAL, self::CONDICION_ANTERIOR);
     }
