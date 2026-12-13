@@ -11,6 +11,7 @@ use App\Services\CuentaEstudianteService;
 use App\Services\ImportadorEstudiantesCsvService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 class EstudianteController extends Controller
@@ -514,9 +515,23 @@ public function destroy(Request $request, string $id)
         ], 403);
     }
 
-    $estudiante = Estudiante::findOrFail($id);
+    DB::transaction(function () use ($id) {
+        $estudiante = Estudiante::query()->lockForUpdate()->findOrFail($id);
+        $cuenta = $estudiante->usuario()
+            ->whereHas('rol', fn ($rol) => $rol->where('nombre', 'ESTUDIANTE'))
+            ->lockForUpdate()
+            ->first();
 
-    $estudiante->delete();
+        $estudiante->delete();
+
+        if ($cuenta) {
+            $cuenta->tokens()->delete();
+            if (Schema::hasTable('sessions')) {
+                DB::table('sessions')->where('user_id', $cuenta->getKey())->delete();
+            }
+            $cuenta->delete();
+        }
+    });
 
     return response()->json([
         'message' => 'Estudiante eliminado.'

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\ConfirmacionRegistroMail;
 use App\Models\Ambiente;
 use App\Models\AsignacionAmbiente;
 use App\Models\Asignatura;
@@ -12,6 +13,7 @@ use App\Models\Rol;
 use App\Models\Usuario;
 use App\Utilities\PasswordHasher;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\Sanctum;
 use Tests\Support\SQLiteSeguroTestCase;
 
@@ -19,6 +21,7 @@ class ControladorPersonalScopeTest extends SQLiteSeguroTestCase
 {
     public function test_docente_crea_solo_cuentas_de_control_y_consulta_su_personal(): void
     {
+        Mail::fake();
         $contexto = $this->crearContexto();
         Sanctum::actingAs($contexto['docente']);
 
@@ -31,8 +34,12 @@ class ControladorPersonalScopeTest extends SQLiteSeguroTestCase
             'password' => 'Clave1234',
         ])->assertCreated()
             ->assertJsonPath('message', 'Personal de control creado correctamente.');
+        Mail::assertSent(ConfirmacionRegistroMail::class, fn ($mail) => $mail->hasTo('carlos.rojas@umss.edu.bo'));
 
         $idControlador = $creado->json('usuario.id_usuario');
+        $this->postJson("/api/cuentas/{$idControlador}/reenviar-confirmacion")->assertOk();
+        $this->postJson("/api/cuentas/{$contexto['docente']->id_usuario}/reenviar-confirmacion")->assertNotFound();
+        Mail::assertSentCount(2);
         $this->assertDatabaseHas('usuario', [
             'id_usuario' => $idControlador,
             'id_rol' => $contexto['rolControl']->id_rol,

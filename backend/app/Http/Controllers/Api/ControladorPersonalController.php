@@ -9,6 +9,7 @@ use App\Models\Usuario;
 use App\Utilities\PasswordHasher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use App\Services\ConfirmacionRegistroService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
@@ -39,7 +40,7 @@ class ControladorPersonalController extends Controller
         return response()->json(['data' => $query->get()]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, ConfirmacionRegistroService $confirmacion): JsonResponse
     {
         $datos = $request->validate([
             'nombre' => ['required', 'string', 'min:2', 'max:100'],
@@ -58,7 +59,7 @@ class ControladorPersonalController extends Controller
             return response()->json(['message' => 'No está configurado el rol de control de ingreso.'], 500);
         }
 
-        $controlador = DB::transaction(function () use ($datos, $rol, $request) {
+        $controlador = DB::transaction(function () use ($datos, $rol, $request, $confirmacion) {
             $controlador = Usuario::create([
                 'nombre' => trim($datos['nombre']),
                 'apellido' => trim($datos['apellido']),
@@ -74,6 +75,8 @@ class ControladorPersonalController extends Controller
                 'id_controlador' => $controlador->id_usuario,
                 'created_at' => now(),
             ]);
+
+            $confirmacion->enviarAlConfirmar($controlador);
 
             return $controlador;
         });

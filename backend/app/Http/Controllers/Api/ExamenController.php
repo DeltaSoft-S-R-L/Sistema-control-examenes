@@ -22,8 +22,8 @@ class ExamenController extends Controller
 {
     private function docenteTieneMateria($usuario, int $idAsignatura): bool
     {
-        $rol = strtoupper($usuario?->rol?->nombre ?? '');
-        if (in_array($rol, ['CONTROL', 'CONTROL_INGRESO', 'OPERADOR'], true)) {
+        $rol = $usuario?->rolCanonico();
+        if ($rol === 'CONTROL_INGRESO') {
             return true;
         }
 
@@ -49,7 +49,7 @@ class ExamenController extends Controller
     public function index(Request $request, ControladorAccesoService $controladorAcceso)
     {
         $usuario = $request->user();
-        $rol = strtoupper($usuario?->rol?->nombre ?? '');
+        $rol = $usuario?->rolCanonico();
 
         $query = Examen::query()->with('asignatura');
 
@@ -202,7 +202,7 @@ class ExamenController extends Controller
     {
         $usuario = $request->user();
         $usuario->loadMissing('rol');
-        $rol = strtoupper((string) $usuario->rol?->nombre);
+        $rol = $usuario->rolCanonico();
 
         if ($rol === 'CONTROL_INGRESO'
             && !$controladorAcceso->puedeAccederExamen((int) $usuario->id_usuario, (int) $id)) {

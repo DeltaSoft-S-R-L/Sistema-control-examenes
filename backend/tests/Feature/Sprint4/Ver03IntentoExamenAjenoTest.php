@@ -17,6 +17,9 @@ use App\Models\Usuario;
 use App\Services\QrTokenService;
 use App\Utilities\PasswordHasher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class Ver03IntentoExamenAjenoTest extends TestCase
@@ -231,6 +234,7 @@ class Ver03IntentoExamenAjenoTest extends TestCase
                 'code'    => 'NO_ASOCIADO',
                 'error'   => 'NO_ASOCIADO',
             ]);
+        $this->assertEstudianteAjenoConFoto($response);
 
         // Verificar persistencia en intento_ingreso
         $this->assertSame($conteoIntentosPrevio + 1, IntentoIngreso::count(), 'Debe crearse exactamente un registro en intento_ingreso.');
@@ -278,6 +282,7 @@ class Ver03IntentoExamenAjenoTest extends TestCase
                 'code'    => 'NO_ASOCIADO',
                 'error'   => 'NO_ASOCIADO',
             ]);
+        $this->assertEstudianteAjenoConFoto($response);
 
         $this->assertDatabaseHas('intento_ingreso', [
             'id_estudiante' => $this->estudianteEnExamenB->id_estudiante,
@@ -291,6 +296,29 @@ class Ver03IntentoExamenAjenoTest extends TestCase
             'entidad'     => 'estudiante',
             'id_registro' => (string) $this->estudianteEnExamenB->id_estudiante,
             'id_usuario'  => $this->controlUser->id_usuario,
+        ]);
+    }
+
+    private function assertEstudianteAjenoConFoto(TestResponse $response): void
+    {
+        $estudiante = $this->estudianteEnExamenB;
+        $url = $response->json('estudiante.foto_url');
+        $this->assertIsString($url);
+        $this->assertSame("/api/estudiante/foto/{$estudiante->id_estudiante}/archivo", parse_url($url, PHP_URL_PATH));
+        $this->assertTrue(URL::hasValidSignature(Request::create($url)));
+
+        $response->assertJsonPath('estudiante', [
+            'id' => $estudiante->id_estudiante,
+            'id_estudiante' => $estudiante->id_estudiante,
+            'nombre' => $estudiante->nombre,
+            'nombres' => $estudiante->nombre,
+            'apellido' => $estudiante->apellido,
+            'apellidos' => $estudiante->apellido,
+            'ci' => $estudiante->ci,
+            'codigo_universitario' => $estudiante->codigo_universitario,
+            'codigo_sis' => $estudiante->codigo_universitario,
+            'url_foto' => $url,
+            'foto_url' => $url,
         ]);
     }
 

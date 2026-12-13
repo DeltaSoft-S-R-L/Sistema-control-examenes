@@ -19,7 +19,7 @@ class AmbienteController extends Controller
     {
         $estados->actualizarEstados();
         $query = Ambiente::query();
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO') {
+        if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO') {
             $query->whereIn('id_ambiente', $controladorAcceso->ambientesFisicos((int) $request->user()->id_usuario));
         }
 
@@ -83,7 +83,7 @@ class AmbienteController extends Controller
     )
     {
         $ambiente = Ambiente::findOrFail($id);
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+        if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO'
             && !$controladorAcceso->ambientesFisicos((int) $request->user()->id_usuario)
                 ->where('id_ambiente', $id)
                 ->exists()) {

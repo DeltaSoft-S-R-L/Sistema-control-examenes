@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Mail\ConfirmacionRegistroMail;
 use App\Models\Estudiante;
 use App\Models\Rol;
 use App\Models\Usuario;
 use App\Services\CuentaEstudianteService;
 use App\Utilities\PasswordHasher;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Tests\Support\SQLiteSeguroTestCase;
 use App\Models\Facultad;
 use App\Models\Carrera;
@@ -223,6 +225,7 @@ public function test_no_crea_cuenta_para_estudiante_inactivo(): void
 
 public function test_registro_manual_crea_cuenta(): void
 {
+    Mail::fake();
 
     $rolAdministrador = Rol::firstOrCreate(
         ['nombre' => 'ADMINISTRADOR'],
@@ -257,7 +260,7 @@ public function test_registro_manual_crea_cuenta(): void
 
     Sanctum::actingAs($administrador);
 
-    $response = $this->postJson('/api/estudiantes', [
+    $datosEstudiante = [
         'ci' => '45678912',
         'nombre' => 'Laura',
         'apellido' => 'Mendoza',
@@ -266,12 +269,19 @@ public function test_registro_manual_crea_cuenta(): void
         'id_carrera' => $carrera->id_carrera,
         'asignaturas' => [],
         'estado' => 'ACTIVO',
-    ]);
+    ];
+    $response = $this->postJson('/api/estudiantes', $datosEstudiante);
 
     $response->assertStatus(201)
         ->assertJson([
             'cuenta_creada' => true,
         ]);
+    Mail::assertSent(ConfirmacionRegistroMail::class, fn ($mail) => $mail->hasTo('laura.prueba@example.com'));
+    $correo = Mail::sent(ConfirmacionRegistroMail::class)->sole();
+    $correo->assertSeeInHtml('Usuario (Código SIS)');
+    $correo->assertSeeInHtml($datosEstudiante['codigo_universitario']);
+    $correo->assertDontSeeInHtml($datosEstudiante['ci']);
+    $this->assertNull($correo->enlaceConfiguracion);
 
     $estudiante = Estudiante::where(
         'codigo_universitario',
@@ -296,6 +306,15 @@ public function test_registro_manual_crea_cuenta(): void
         'ESTUDIANTE',
         $usuario->rol->nombre
     );
+
+    $this->postJson("/api/cuentas/{$usuario->id_usuario}/reenviar-confirmacion")->assertOk();
+    $token = $usuario->createToken('prueba de baja')->accessToken;
+    $this->deleteJson("/api/estudiantes/{$estudiante->id_estudiante}")->assertOk();
+    $this->assertSoftDeleted('usuario', ['id_usuario' => $usuario->id_usuario]);
+    $this->assertDatabaseMissing('personal_access_tokens', ['id' => $token->getKey()]);
+    $this->postJson('/api/estudiantes', $datosEstudiante)->assertCreated();
+    $this->assertSame(1, Usuario::where('correo', $datosEstudiante['correo'])->count());
+    Mail::assertSentCount(3);
 
 }
 
@@ -416,6 +435,7 @@ public function test_importacion_csv_crea_cuenta(): void
 
 public function test_importar_csv_dos_veces_no_duplica_cuenta(): void
 {
+    Mail::fake();
 
     $rolAdministrador = Rol::firstOrCreate(
         ['nombre' => 'ADMINISTRADOR'],
@@ -506,6 +526,8 @@ public function test_importar_csv_dos_veces_no_duplica_cuenta(): void
             'ya_asociados' => 1,
             'errores' => [],
         ]);
+        Mail::assertSent(ConfirmacionRegistroMail::class, fn ($mail) => $mail->hasTo('ana.duplicados@example.com'));
+        Mail::assertSentCount(1);
 
         $this->assertSame(
             1,
