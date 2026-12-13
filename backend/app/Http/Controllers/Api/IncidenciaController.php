@@ -57,7 +57,7 @@ class IncidenciaController extends Controller
             return response()->json(['message' => 'El ambiente seleccionado no está asignado a este examen.'], 422);
         }
 
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+        if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO'
             && !$controladorAcceso->puedeAccederAmbiente(
                 (int) $request->user()->id_usuario,
                 (int) $data['id_examen'],
@@ -75,7 +75,7 @@ class IncidenciaController extends Controller
             if (!$habilitacion) {
                 return null;
             }
-            if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+            if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO'
                 && !$controladorAcceso->puedeAccederAmbiente(
                     (int) $request->user()->id_usuario,
                     (int) $data['id_examen'],
@@ -143,7 +143,7 @@ class IncidenciaController extends Controller
                 if ($ingreso->expulsion()->exists()) return ['response' => response()->json(['message' => 'El estudiante ya fue expulsado.', 'code' => 'ESTUDIANTE_YA_EXPULSADO'], 409)];
 
                 $habilitacion = $ingreso->habilitacion;
-                if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+                if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO'
                     && !$controladorAcceso->puedeAccederAmbiente(
                         (int) $request->user()->id_usuario,
                         (int) $idExamen,
@@ -151,7 +151,7 @@ class IncidenciaController extends Controller
                     )) {
                     return ['response' => response()->json(['message' => 'No puede expulsar estudiantes de un ambiente que no tiene asignado.'], 403)];
                 }
-                if (strtoupper((string) $request->user()?->rol?->nombre) === 'DOCENTE'
+                if ($request->user()?->rolCanonico() === 'DOCENTE'
                     && !$this->docentePuedeGestionar($request, (int) $idExamen, (int) $habilitacion->id_estudiante)) {
                     return ['response' => response()->json([
                         'message' => 'No puede expulsar estudiantes fuera de sus materias y carreras asignadas.',
@@ -205,7 +205,7 @@ class IncidenciaController extends Controller
     {
         $query = Incidencia::with(['estudiante', 'examen', 'usuario']);
         $usuario = $request->user();
-        if (strtoupper((string) $usuario?->rol?->nombre) === 'DOCENTE') {
+        if ($usuario?->rolCanonico() === 'DOCENTE') {
             $query->whereIn('id_incidencia', DB::table('incidencia as i')
                 ->join('examen as ex', 'ex.id_examen', '=', 'i.id_examen')
                 ->join('docente_asignatura as da', 'da.id_asignatura', '=', 'ex.id_asignatura')
@@ -218,8 +218,12 @@ class IncidenciaController extends Controller
                     $scope->whereNull('i.id_estudiante')->orWhereNotNull('e.id_estudiante');
                 })
                 ->select('i.id_incidencia'));
-        } elseif (strtoupper((string) $usuario?->rol?->nombre) === 'CONTROL_INGRESO') {
-            $query->whereIn('id_asignacion_ambiente', $controladorAcceso->asignacionesAmbiente((int) $usuario->id_usuario));
+        } elseif ($usuario?->rolCanonico() === 'CONTROL_INGRESO') {
+            $idUsuario = (int) $usuario->id_usuario;
+            if ($request->filled('id_examen') && !$controladorAcceso->puedeAccederExamen($idUsuario, $request->integer('id_examen'))) {
+                return response()->json(['message' => 'No tiene asignado este examen.'], 403);
+            }
+            $query->whereIn('id_asignacion_ambiente', $controladorAcceso->asignacionesDelRegistro($idUsuario, 'incidencia'));
         }
 
         if ($request->has('id_examen')) {
@@ -261,7 +265,7 @@ class IncidenciaController extends Controller
                 'nullable',
                 'integer',
                 'exists:asignacion_ambiente,id_asignacion_ambiente',
-                Rule::requiredIf(fn () => strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'),
+                Rule::requiredIf(fn () => $request->user()?->rolCanonico() === 'CONTROL_INGRESO'),
             ],
             'tipo'          => ['required', 'string', 'max:50'],
             'descripcion'   => ['required', 'string', 'max:2000'],
@@ -289,7 +293,7 @@ class IncidenciaController extends Controller
             return response()->json(['message' => 'El ambiente seleccionado no está asignado a este examen.'], 422);
         }
 
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO') {
+        if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO') {
             if (!$controladorAcceso->puedeAccederAmbiente(
                 (int) $request->user()->id_usuario,
                 (int) $data['id_examen'],
@@ -337,15 +341,15 @@ class IncidenciaController extends Controller
     {
         $incidencia = Incidencia::with(['estudiante', 'examen', 'usuario'])->findOrFail($id);
         $usuario = $request->user();
-        if (strtoupper((string) $usuario?->rol?->nombre) === 'DOCENTE' && !DB::table('docente_asignatura')
+        if ($usuario?->rolCanonico() === 'DOCENTE' && !DB::table('docente_asignatura')
             ->where('id_usuario', $usuario->id_usuario)->where('id_asignatura', $incidencia->examen?->id_asignatura)->exists()) {
             return response()->json(['message' => 'No tiene permisos para consultar esta incidencia.'], 403);
         }
-        if (strtoupper((string) $usuario?->rol?->nombre) === 'DOCENTE'
+        if ($usuario?->rolCanonico() === 'DOCENTE'
             && !$this->docentePuedeGestionar($request, (int) $incidencia->id_examen, $incidencia->id_estudiante ? (int) $incidencia->id_estudiante : null)) {
             return response()->json(['message' => 'No tiene permisos para consultar esta incidencia.'], 403);
         }
-        if (strtoupper((string) $usuario?->rol?->nombre) === 'CONTROL_INGRESO'
+        if ($usuario?->rolCanonico() === 'CONTROL_INGRESO'
             && !$controladorAcceso->puedeAccederIncidencia(
                 (int) $usuario->id_usuario,
                 $incidencia->id_examen ? (int) $incidencia->id_examen : null,
@@ -389,7 +393,7 @@ class IncidenciaController extends Controller
     public function update(Request $request, string $id, ControladorAccesoService $controladorAcceso)
     {
         $incidencia = Incidencia::findOrFail($id);
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+        if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO'
             && !$controladorAcceso->puedeAccederIncidencia(
                 (int) $request->user()->id_usuario,
                 $incidencia->id_examen ? (int) $incidencia->id_examen : null,
@@ -411,7 +415,7 @@ class IncidenciaController extends Controller
     public function destroy(Request $request, string $id, ControladorAccesoService $controladorAcceso)
     {
         $incidencia = Incidencia::findOrFail($id);
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+        if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO'
             && !$controladorAcceso->puedeAccederIncidencia(
                 (int) $request->user()->id_usuario,
                 $incidencia->id_examen ? (int) $incidencia->id_examen : null,
@@ -427,7 +431,7 @@ class IncidenciaController extends Controller
     private function docentePuedeGestionar(Request $request, int $idExamen, ?int $idEstudiante): bool
     {
         $usuario = $request->user();
-        if (strtoupper((string) $usuario?->rol?->nombre) !== 'DOCENTE') {
+        if ($usuario?->rolCanonico() !== 'DOCENTE') {
             return true;
         }
 

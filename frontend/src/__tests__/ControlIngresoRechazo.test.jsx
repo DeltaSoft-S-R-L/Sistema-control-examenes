@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ControlIngreso from '../pages/ControlIngreso';
 import StudentCard from '../components/estudiantes/StudentCard';
@@ -149,6 +149,39 @@ describe('Pruebas de interfaz de usuario - Respuesta de Examen No Correspondient
     expect((await screen.findAllByText(/Estudiante No Asociado/i)).length).toBeGreaterThan(0);
     expect(screen.getByText(/Identificador consultado: 99887766/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Confirmar ingreso/i })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['NO_ASOCIADO', 'foto_url'],
+    ['EXAMEN_NO_CORRESPONDIENTE', 'url_foto'],
+  ])('conserva la foto y bloquea la confirmación cuando la API responde 422 %s', async (code, campoFoto) => {
+    const user = userEvent.setup();
+    const urlFoto = '/api/estudiante/foto/55/archivo?signature=firma-de-prueba';
+    api.post.mockRejectedValueOnce({
+      response: {
+        status: 422,
+        data: {
+          code,
+          message: 'El estudiante no pertenece a este examen.',
+          estudiante: { id: 55, nombres: 'Carlos', apellidos: 'Fernandez', [campoFoto]: urlFoto },
+        },
+      },
+    });
+
+    render(<ControlIngreso />);
+    await screen.findByText(/Primer Parcial - Ingeniería de Software/i);
+    await user.type(screen.getByPlaceholderText(/Ej. 1234567/i), '8877665');
+    await user.click(screen.getByRole('button', { name: /Verificar Estudiante/i }));
+
+    expect(await screen.findByRole('img', { name: 'Fotografía de Carlos Fernandez' })).toHaveAttribute('src', urlFoto);
+    expect(screen.getByText(/ACCESO DENEGADO/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Autorizar|Confirmar ingreso/i })).not.toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Ampliar foto de Carlos Fernandez' }));
+    fireEvent.error(screen.getByRole('img', { name: 'Fotografía ampliada de Carlos Fernandez' }));
+    expect(screen.getByRole('img', { name: 'Fotografía no disponible' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Sin fotografía registrada' })).not.toBeInTheDocument();
   });
 
   describe('Componente StudentCard - Validación unitaria del estado NO_ASOCIADO', () => {

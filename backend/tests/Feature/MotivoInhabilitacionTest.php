@@ -122,7 +122,7 @@ class MotivoInhabilitacionTest extends TestCase
         $examen = Examen::create([
             'id_asignatura' => $asignatura->id_asignatura,
             'nombre' => 'Examen Test',
-            'fecha' => '2026-12-01',
+            'fecha' => now('America/La_Paz')->addDay()->toDateString(),
             'hora_inicio' => '10:00',
             'duracion_minutos' => 90,
             'estado' => 'PROGRAMADO',
@@ -138,7 +138,9 @@ class MotivoInhabilitacionTest extends TestCase
             'estado' => 'ACTIVO',
         ]);
 
-        return [$examen, $estudiante, $token, $usuario, $tokenDocente];
+        $sala = $this->asignarControladorDePrueba($usuario, $examen);
+
+        return [$examen, $estudiante, $token, $usuario, $tokenDocente, $sala];
     }
 
     public function test_retorna_401_sin_token(): void
@@ -164,11 +166,12 @@ class MotivoInhabilitacionTest extends TestCase
 
     public function test_retorna_200_y_motivo_null_si_estudiante_esta_habilitado(): void
     {
-        [$examen, $estudiante, $token] = $this->crearDatosBase();
+        [$examen, $estudiante, $token, , , $sala] = $this->crearDatosBase();
 
         Habilitacion::create([
             'id_examen' => $examen->id_examen,
             'id_estudiante' => $estudiante->id_estudiante,
+            'id_asignacion_ambiente' => $sala->id_asignacion_ambiente,
             'estado' => 'HABILITADO'
         ]);
 
@@ -186,11 +189,12 @@ class MotivoInhabilitacionTest extends TestCase
 
     public function test_retorna_200_con_datos_si_estudiante_esta_inhabilitado(): void
     {
-        [$examen, $estudiante, $token, $usuario] = $this->crearDatosBase();
+        [$examen, $estudiante, $token, $usuario, , $sala] = $this->crearDatosBase();
 
         Habilitacion::create([
             'id_examen' => $examen->id_examen,
             'id_estudiante' => $estudiante->id_estudiante,
+            'id_asignacion_ambiente' => $sala->id_asignacion_ambiente,
             'estado' => 'NO_HABILITADO',
             'motivo_tipo' => 'MORA', 
             'motivo_detalle' => 'Deuda pendiente',
@@ -215,13 +219,19 @@ class MotivoInhabilitacionTest extends TestCase
 
     public function test_retorna_200_con_cada_tipo_de_motivo(): void
     {
-        [$examen, $estudiante, $token, $usuario] = $this->crearDatosBase();
+        [$examen, $estudiante, $token, $usuario, , $sala] = $this->crearDatosBase();
         $tipos = ['ACADEMICO', 'MORA', 'DOCUMENTACION', 'OTRO'];
 
         foreach ($tipos as $tipo) {
             Habilitacion::updateOrCreate(
                 ['id_examen' => $examen->id_examen, 'id_estudiante' => $estudiante->id_estudiante],
-                ['estado' => 'NO_HABILITADO', 'motivo_tipo' => $tipo, 'inhabilitado_por' => $usuario->id_usuario]
+                [
+                    'id_asignacion_ambiente' => $sala->id_asignacion_ambiente,
+                    'estado' => 'NO_HABILITADO',
+                    'motivo_tipo' => $tipo,
+                    'motivo_detalle' => 'Detalle de prueba',
+                    'inhabilitado_por' => $usuario->id_usuario,
+                ]
             );
 
             $this->getJson("/api/examenes/{$examen->id_examen}/estudiantes/{$estudiante->id_estudiante}/inhabilitacion", ['Authorization' => "Bearer {$token}"])
@@ -230,38 +240,47 @@ class MotivoInhabilitacionTest extends TestCase
         }
     }
 
-    public function test_habilitar_estudiante_limpia_el_motivo(): void
+    public function test_autorizar_excepcionalmente_al_estudiante_limpia_el_motivo(): void
     {
         [$examen, $estudiante, , $usuario, $tokenDocente] = $this->crearDatosBase();
 
         $habilitacion = Habilitacion::create([
             'id_examen' => $examen->id_examen, 'id_estudiante' => $estudiante->id_estudiante,
-            'estado' => 'NO_HABILITADO', 'motivo_tipo' => 'MORA', 'inhabilitado_por' => $usuario->id_usuario
+            'estado' => 'NO_HABILITADO',
+            'motivo_tipo' => 'MORA',
+            'motivo_detalle' => 'Deuda pendiente',
+            'inhabilitado_por' => $usuario->id_usuario,
         ]);
 
-        $this->putJson("/api/habilitaciones/{$habilitacion->id_habilitacion}", ['estado' => 'HABILITADO'], ['Authorization' => "Bearer {$tokenDocente}"])
-             ->assertStatus(200);
+        $this->postJson(
+            "/api/habilitaciones/{$habilitacion->id_habilitacion}/autorizacion-excepcional",
+            ['motivo' => 'Se verificó el pago.'],
+            ['Authorization' => "Bearer {$tokenDocente}"]
+        )->assertOk();
 
         $this->assertDatabaseHas('habilitacion', [
             'id_habilitacion' => $habilitacion->id_habilitacion,
-            'motivo_tipo' => null
+            'estado' => 'HABILITADO',
+            'motivo_tipo' => null,
+            'motivo_detalle' => null,
         ]);
     }
 
     public function test_inhabilitar_sin_motivo_guarda_otro_por_defecto(): void
     {
-        [$examen, $estudiante, $token, , $tokenDocente] = $this->crearDatosBase();
+        [$examen, $estudiante, , , $tokenDocente] = $this->crearDatosBase();
 
         $this->postJson('/api/habilitaciones', [
             'id_examen' => $examen->id_examen,
             'id_estudiante' => $estudiante->id_estudiante,
             'estado' => 'NO_HABILITADO'
-        ], ['Authorization' => "Bearer {$tokenDocente}"]);
+        ], ['Authorization' => "Bearer {$tokenDocente}"])->assertCreated();
 
         $this->assertDatabaseHas('habilitacion', [
             'id_examen' => $examen->id_examen,
             'id_estudiante' => $estudiante->id_estudiante,
-            'motivo_tipo' => 'OTRO'
+            'motivo_tipo' => 'OTRO',
+            'motivo_detalle' => 'Motivo no especificado.',
         ]);
     }
 }

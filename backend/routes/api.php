@@ -4,6 +4,8 @@ use App\Http\Controllers\Api\AmbienteController;
 use App\Http\Controllers\Api\AsignaturaController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CarreraController;
+use App\Http\Controllers\Api\ConfirmacionRegistroController;
+use App\Http\Controllers\Api\PasswordSetupController;
 use App\Http\Controllers\Api\EstudianteController;
 use App\Http\Controllers\Api\ExamenController;
 use App\Http\Controllers\Api\ExamenControladorController;
@@ -37,6 +39,10 @@ Route::get('/health', fn () => response()->json([
 
 // Autenticación (público)
 Route::post('/login', [AuthController::class, 'login']);
+Route::middleware('throttle:10,1')->group(function () {
+    Route::post('/configurar-contrasena/verificar', [PasswordSetupController::class, 'verificar']);
+    Route::post('/configurar-contrasena', [PasswordSetupController::class, 'configurar']);
+});
 
 // Las fotos locales se entregan con enlaces temporales firmados; el archivo
 // permanece en almacenamiento privado y no requiere exponerlo como recurso público.
@@ -108,6 +114,9 @@ Route::get('/docente/mis-materias', [
     });
 
     Route::middleware('role:ADMINISTRADOR,DOCENTE')->get('/controladores', [ControladorPersonalController::class, 'index']);
+    Route::post('/cuentas/{id}/reenviar-confirmacion', ConfirmacionRegistroController::class)
+        ->whereNumber('id')
+        ->middleware(['role:ADMINISTRADOR,DOCENTE', 'throttle:6,1']);
     Route::middleware('role:ADMINISTRADOR')->get('/controladores/examenes', [ExamenControladorController::class, 'examenesGestionables']);
     Route::middleware('role:DOCENTE')->group(function () {
         Route::post('/docente/controladores', [ControladorPersonalController::class, 'store']);

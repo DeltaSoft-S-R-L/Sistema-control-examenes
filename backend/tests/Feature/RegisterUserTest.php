@@ -2,11 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Mail\ConfirmacionRegistroMail;
 use App\Models\Permiso;
 use App\Models\Rol;
 use App\Models\Usuario;
 use App\Utilities\PasswordHasher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Symfony\Component\Mailer\Exception\TransportException;
 use Tests\TestCase;
 
 class RegisterUserTest extends TestCase
@@ -126,12 +129,14 @@ class RegisterUserTest extends TestCase
 
     public function test_crea_usuario_valido_y_queda_disponible_para_consulta(): void
     {
+        Mail::fake();
         $payload = $this->validPayload();
 
         $response = $this->postJson('/api/usuarios', $payload, $this->authHeaders());
 
         // 1. Verificar código 201 Created
         $response->assertStatus(201);
+        Mail::assertSent(ConfirmacionRegistroMail::class, fn ($mail) => $mail->hasTo($payload['correo']));
 
         // 2. Verificar estructura de la respuesta
         $response->assertJsonStructure([
@@ -179,6 +184,59 @@ class RegisterUserTest extends TestCase
                 'username' => 'carlos_g',
                 'correo'   => 'carlos.gonzalez@umss.edu.bo',
             ]);
+    }
+
+    public function test_registro_persiste_si_falla_el_transporte_de_correo(): void
+    {
+        $payload = $this->validPayload();
+        Mail::shouldReceive('to')->twice()->with($payload['correo'])
+            ->andThrow(new TransportException('No se pudo conectar con SMTP.'));
+
+        $cuenta = $this->postJson('/api/usuarios', $payload, $this->authHeaders())->assertCreated();
+        $id = $cuenta->json('usuario.id_usuario');
+        $ruta = "/api/cuentas/{$id}/reenviar-confirmacion";
+        $this->postJson($ruta, [], $this->authHeaders())->assertStatus(503);
+
+        Mail::fake();
+        $this->postJson($ruta, [], $this->authHeaders())->assertOk();
+        Mail::assertSent(ConfirmacionRegistroMail::class, fn ($mail) => $mail->hasTo($payload['correo']));
+        $this->assertDatabaseHas('usuario', ['correo' => $payload['correo']]);
+        $this->assertSame(1, Usuario::where('correo', $payload['correo'])->count());
+    }
+
+    public function test_correo_del_personal_permite_configurar_contrasena_una_sola_vez(): void
+    {
+        Mail::fake();
+        $payload = $this->validPayload();
+        $response = $this->postJson('/api/usuarios', $payload, $this->authHeaders())->assertCreated();
+        $usuario = Usuario::findOrFail($response->json('usuario.id_usuario'));
+        $usuario->createToken('sesión previa');
+
+        $correo = Mail::sent(ConfirmacionRegistroMail::class)->sole();
+        $correo->assertSeeInHtml('Datos de su cuenta');
+        $correo->assertSeeInHtml($payload['username']);
+        $correo->assertSeeInHtml($payload['correo']);
+        $correo->assertSeeInHtml('Configurar mi contraseña');
+        $correo->assertDontSeeInHtml($payload['password']);
+        parse_str(parse_url($correo->enlaceConfiguracion, PHP_URL_FRAGMENT), $parametros);
+
+        $this->postJson('/api/configurar-contrasena/verificar', $parametros)->assertOk();
+        $datos = $parametros + ['password' => 'NuevaClave123', 'password_confirmation' => 'NuevaClave123'];
+        $this->postJson('/api/configurar-contrasena', $datos)->assertOk();
+        $this->assertTrue(PasswordHasher::verify('NuevaClave123', $usuario->fresh()->password_hash));
+        $this->assertSame(0, $usuario->tokens()->count());
+        $this->postJson('/api/configurar-contrasena', $datos)->assertUnprocessable();
+    }
+
+    public function test_enlace_de_configuracion_caduca(): void
+    {
+        Mail::fake();
+        $this->postJson('/api/usuarios', $this->validPayload(), $this->authHeaders())->assertCreated();
+        $correo = Mail::sent(ConfirmacionRegistroMail::class)->sole();
+        parse_str(parse_url($correo->enlaceConfiguracion, PHP_URL_FRAGMENT), $parametros);
+
+        $this->travel(31)->minutes();
+        $this->postJson('/api/configurar-contrasena/verificar', $parametros)->assertUnprocessable();
     }
 
     public function test_password_se_hashea_correctamente_y_no_se_guarda_en_texto_plano(): void

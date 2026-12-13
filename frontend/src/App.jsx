@@ -7,6 +7,7 @@ import api from "./services/api";
 
 // Páginas
 import Login from "./pages/Login";
+import ConfigurarContrasena from "./pages/ConfigurarContrasena";
 import Dashboard from "./pages/Dashboard";
 import DashboardEstudiante from "./pages/DashboardEstudiante";
 import Examenes from "./pages/Examenes";
@@ -14,7 +15,7 @@ import Estudiantes from "./pages/Estudiantes";
 import Ambientes from "./pages/Ambientes";
 import Usuarios from "./pages/Usuarios";
 import Habilitaciones from "./pages/Habilitaciones";
-import ControlIngreso from "./pages/ControlIngreso";
+import { RutaControlIngreso } from "./pages/ControlIngreso";
 import VerificacionMovil from "./pages/VerificacionMovil";
 import Incidencias from "./pages/Incidencias";
 import Reportes from "./pages/Reportes";
@@ -69,6 +70,7 @@ function RutasConSesion() {
     <Routes>
         {/* Rutas públicas */}
         <Route path="/login" element={<Login />} />
+        <Route path="/configurar-contrasena" element={<ConfigurarContrasena />} />
 
         {/* Cualquier usuario autenticado */}
         <Route element={<ProtectedRoute />}>
@@ -133,7 +135,7 @@ function RutasConSesion() {
                 />
               }
             >
-              <Route path="/control-ingreso" element={<ControlIngreso />} />
+              <Route path="/control-ingreso" element={<RutaControlIngreso />} />
 
               <Route
                 path="/verificacion-movil"

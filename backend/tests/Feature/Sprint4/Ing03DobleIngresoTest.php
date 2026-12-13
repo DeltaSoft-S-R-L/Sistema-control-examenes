@@ -189,6 +189,9 @@ class Ing03DobleIngresoTest extends TestCase
                 'ambiente',
             ]);
 
+        $this->assertNotEmpty($response2->json('estudiante.foto_url'));
+        $response2->assertJsonPath('estudiante.url_foto', $response2->json('estudiante.foto_url'));
+
         // 3. Tercer intento repetido para certificar idempotencia en la respuesta de bloqueo
         $response3 = $this->withHeaders([
             'Authorization' => "Bearer {$this->controlToken}",

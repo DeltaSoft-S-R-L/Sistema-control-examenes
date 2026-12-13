@@ -186,7 +186,7 @@ BEGIN
             'El ambiente no está asignado al examen indicado.';
     END IF;
 
-    IF v_estado_ambiente <> 'DISPONIBLE' THEN
+    IF v_estado_ambiente NOT IN ('DISPONIBLE', 'OCUPADO') THEN
         RAISE EXCEPTION
             'El ambiente no está disponible.';
     END IF;

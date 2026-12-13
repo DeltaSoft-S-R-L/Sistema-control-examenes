@@ -269,6 +269,9 @@ class Ing04ValidacionAmbienteTest extends TestCase
                 ],
             ]);
 
+        $this->assertNotEmpty($response->json('estudiante.foto_url'));
+        $response->assertJsonPath('estudiante.url_foto', $response->json('estudiante.foto_url'));
+
         // 1. NO crea registro en la tabla ingreso
         $this->assertDatabaseCount('ingreso', 0);
 

@@ -169,7 +169,10 @@ class VerificacionQrTest extends TestCase
         $response->assertForbidden()
             ->assertJsonPath('code', 'NO_HABILITADO')
             ->assertJsonPath('estado_habilitacion', 'NO_HABILITADO')
-            ->assertJsonPath('motivo', 'La autorización fue revocada.');
+            ->assertJsonPath('motivo', 'La autorización fue revocada.')
+            ->assertJsonPath('estudiante.id', $this->estudiante->id_estudiante);
+        $this->assertNotEmpty($response->json('estudiante.foto_url'));
+        $response->assertJsonPath('estudiante.url_foto', $response->json('estudiante.foto_url'));
     }
 
     public function test_verificacion_por_qr_rechaza_estudiante_sin_foto_valida(): void

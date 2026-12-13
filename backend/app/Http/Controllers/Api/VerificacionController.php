@@ -21,7 +21,6 @@ use App\Services\AmbienteValidacionService;
 use App\Services\AuditService;
 use App\Services\AuditoriaService;
 use App\Services\HabilitacionService;
-use App\Services\EstudianteFotoService;
 use App\Services\ControladorAccesoService;
 use App\Services\PertenenciaExamenService;
 use App\Services\QrTokenService;
@@ -154,7 +153,7 @@ class VerificacionController extends Controller
             ], 404);
         }
 
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'DOCENTE'
+        if ($request->user()?->rolCanonico() === 'DOCENTE'
             && !$this->docentePuedeVerificar($request, (int) $estudiante->id_estudiante, (int) $examen->id_asignatura)) {
             return response()->json([
                 'message' => 'No puede verificar estudiantes fuera de sus materias y carreras asignadas.',
@@ -179,6 +178,7 @@ class VerificacionController extends Controller
                 'message' => 'El estudiante no pertenece a este examen.',
                 'code'    => CodigoErrorVerificacion::NO_ASOCIADO->value,
                 'error'   => CodigoErrorVerificacion::NO_ASOCIADO->value,
+                'estudiante' => VerificacionResource::datosEstudiante($estudiante),
             ], 422);
         }
 
@@ -322,7 +322,7 @@ class VerificacionController extends Controller
             ], 404);
         }
 
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'DOCENTE'
+        if ($request->user()?->rolCanonico() === 'DOCENTE'
             && !$this->docentePuedeVerificar($request, (int) $estudiante->id_estudiante, (int) $examen->id_asignatura)) {
             return response()->json([
                 'message' => 'No puede verificar estudiantes fuera de sus materias y carreras asignadas.',
@@ -347,6 +347,7 @@ class VerificacionController extends Controller
                 'message' => 'El estudiante no pertenece a este examen.',
                 'code'    => CodigoErrorVerificacion::NO_ASOCIADO->value,
                 'error'   => CodigoErrorVerificacion::NO_ASOCIADO->value,
+                'estudiante' => VerificacionResource::datosEstudiante($estudiante),
             ], 422);
         }
 
@@ -412,6 +413,7 @@ class VerificacionController extends Controller
                 'message' => 'El estudiante ya registró su ingreso a este examen.',
                 'code' => CodigoErrorVerificacion::REINGRESO_NO_PERMITIDO->value,
                 'error' => CodigoErrorVerificacion::REINGRESO_NO_PERMITIDO->value,
+                'estudiante' => VerificacionResource::datosEstudiante($estudiante),
                 'ingreso_previo' => [
                     'fecha_hora' => $ingresoPrevio->fecha_hora?->toIso8601String(),
                     'ambiente' => $ingresoPrevio->asignacionAmbiente?->ambiente?->nombre,
@@ -442,6 +444,7 @@ class VerificacionController extends Controller
             'error' => CodigoErrorVerificacion::NO_HABILITADO->value,
             'estado_habilitacion' => $habilitacion->estado,
             'motivo' => $motivo,
+            'estudiante' => VerificacionResource::datosEstudiante($estudiante),
         ], 403);
     }
 
@@ -476,7 +479,7 @@ class VerificacionController extends Controller
         int $idExamen,
         ControladorAccesoService $controladorAcceso
     ): ?JsonResponse {
-        if (strtoupper((string) $request->user()?->rol?->nombre) !== 'CONTROL_INGRESO') {
+        if ($request->user()?->rolCanonico() !== 'CONTROL_INGRESO') {
             return null;
         }
 
@@ -509,7 +512,7 @@ class VerificacionController extends Controller
 
     private function respuestaSiEstudianteFueraDeSalaControl(Request $request, Habilitacion $habilitacion): ?JsonResponse
     {
-        if (strtoupper((string) $request->user()?->rol?->nombre) !== 'CONTROL_INGRESO') {
+        if ($request->user()?->rolCanonico() !== 'CONTROL_INGRESO') {
             return null;
         }
 
@@ -638,7 +641,7 @@ class VerificacionController extends Controller
             ], 401);
         }
 
-        if (strtoupper((string) $request->user()?->rol?->nombre) === 'CONTROL_INGRESO'
+        if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO'
             && !$controladorAcceso->puedeAccederAmbiente(
                 (int) $idUsuario,
                 (int) $validated['id_examen'],
@@ -656,12 +659,12 @@ class VerificacionController extends Controller
 
         if (!empty($validated['id_habilitacion'])) {
             $habilitacion = Habilitacion::with([
-                'estudiante',
+                'estudiante.foto',
                 'asignacionAmbiente.ambiente',
             ])->find($validated['id_habilitacion']);
         } elseif (!empty($validated['id_estudiante'])) {
             $habilitacion = Habilitacion::with([
-                'estudiante',
+                'estudiante.foto',
                 'asignacionAmbiente.ambiente',
             ])
                 ->where('id_estudiante', $validated['id_estudiante'])
@@ -691,6 +694,7 @@ class VerificacionController extends Controller
                 'message' => 'El estudiante no se encuentra habilitado para este examen.',
                 'code'    => CodigoErrorVerificacion::NO_HABILITADO->value,
                 'error'   => CodigoErrorVerificacion::NO_HABILITADO->value,
+                'estudiante' => VerificacionResource::datosEstudiante($habilitacion->estudiante),
             ], 403);
         }
 
@@ -723,19 +727,7 @@ class VerificacionController extends Controller
                 'code'              => CodigoErrorVerificacion::AULA_INCORRECTA->value,
                 'error'             => CodigoErrorVerificacion::AULA_INCORRECTA->value,
                 'ambiente_asignado' => $resultado['ambiente_asignado'],
-                'estudiante'        => $habilitacion->estudiante ? [
-                    'id'                   => $habilitacion->estudiante->id_estudiante,
-                    'id_estudiante'        => $habilitacion->estudiante->id_estudiante,
-                    'nombre'               => $habilitacion->estudiante->nombre,
-                    'nombres'              => $habilitacion->estudiante->nombre,
-                    'apellido'             => $habilitacion->estudiante->apellido,
-                    'apellidos'            => $habilitacion->estudiante->apellido,
-                    'ci'                   => $habilitacion->estudiante->ci,
-                    'codigo_universitario' => $habilitacion->estudiante->codigo_universitario,
-                    'codigo_sis'           => $habilitacion->estudiante->codigo_universitario,
-                    'url_foto'             => $habilitacion->estudiante->foto_url,
-                    'foto_url'             => $habilitacion->estudiante->foto_url,
-                ] : null,
+                'estudiante'        => VerificacionResource::datosEstudiante($habilitacion->estudiante),
             ], 422);
         }
 

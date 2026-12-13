@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 
 function StudentPhoto({ estudiante }) {
   const [mostrarFoto, setMostrarFoto] = useState(false);
-  const [fotoFallida, setFotoFallida] = useState(false);
+  const [urlFotoFallida, setUrlFotoFallida] = useState(null);
   const urlFoto = estudiante?.url_foto || estudiante?.foto_url || estudiante?.fotografia_url;
   const nombre = estudiante?.nombre || estudiante?.nombres || '';
   const apellido = estudiante?.apellido || estudiante?.apellidos || '';
-  const tieneFoto = Boolean(urlFoto) && !fotoFallida;
+  const tieneFoto = Boolean(urlFoto) && urlFoto !== urlFotoFallida;
+  const estadoFoto = urlFoto ? 'Fotografía no disponible' : 'Sin fotografía registrada';
 
   useEffect(() => {
     if (!mostrarFoto) return undefined;
@@ -19,19 +20,19 @@ function StudentPhoto({ estudiante }) {
     <>
       {tieneFoto ? (
         <button type="button" className="btn p-0 border-0 d-block mx-auto" aria-label={`Ampliar foto de ${nombre} ${apellido}`} onClick={() => setMostrarFoto(true)}>
-          <img src={urlFoto} alt={`Fotografía de ${nombre} ${apellido}`} className="rounded-3 border shadow-sm" style={{ width: 112, height: 136, objectFit: 'cover' }} onError={() => setFotoFallida(true)} />
+          <img src={urlFoto} alt={`Fotografía de ${nombre} ${apellido}`} className="rounded-3 border shadow-sm" style={{ width: 112, height: 136, objectFit: 'cover' }} onError={() => setUrlFotoFallida(urlFoto)} />
         </button>
       ) : (
-        <div className="rounded-3 border bg-light text-secondary d-flex align-items-center justify-content-center mx-auto" role="img" aria-label="Sin fotografía registrada" style={{ width: 112, height: 136 }}>
+        <div className="rounded-3 border bg-light text-secondary d-flex align-items-center justify-content-center mx-auto" role="img" aria-label={estadoFoto} style={{ width: 112, height: 136 }}>
           <i className="bi bi-person-bounding-box" style={{ fontSize: '3.5rem' }} aria-hidden="true" />
         </div>
       )}
-      <small className="text-muted d-block text-center mt-1">{tieneFoto ? 'Ampliar foto' : 'Sin fotografía'}</small>
+      <small className="text-muted d-block text-center mt-1">{tieneFoto ? 'Ampliar foto' : estadoFoto}</small>
       {mostrarFoto && tieneFoto && (
         <div className="modal d-block" role="dialog" aria-modal="true" aria-labelledby="student-photo-title" onMouseDown={(evento) => evento.target === evento.currentTarget && setMostrarFoto(false)} style={{ backgroundColor: 'rgba(0, 0, 0, .7)', zIndex: 1080 }}>
           <div className="modal-dialog modal-dialog-centered modal-lg"><div className="modal-content">
             <div className="modal-header"><h2 id="student-photo-title" className="modal-title fs-5">Fotografía del estudiante</h2><button type="button" className="btn-close" aria-label="Cerrar fotografía" onClick={() => setMostrarFoto(false)} /></div>
-            <div className="modal-body text-center"><img src={urlFoto} alt={`Fotografía ampliada de ${nombre} ${apellido}`} className="img-fluid rounded-3" style={{ maxHeight: '75vh', objectFit: 'contain' }} onError={() => { setFotoFallida(true); setMostrarFoto(false); }} /></div>
+            <div className="modal-body text-center"><img src={urlFoto} alt={`Fotografía ampliada de ${nombre} ${apellido}`} className="img-fluid rounded-3" style={{ maxHeight: '75vh', objectFit: 'contain' }} onError={() => { setUrlFotoFallida(urlFoto); setMostrarFoto(false); }} /></div>
             </div></div>
           </div>
       )}
@@ -59,7 +60,7 @@ export default function StudentCard({
   if (!estudiante) return null;
 
   const esHabilitado = habilitacion?.estado === 'HABILITADO';
-  const esNoAsociado = habilitacion?.estado === 'NO_ASOCIADO';
+  const esNoAsociado = ['NO_ASOCIADO', 'EXAMEN_NO_CORRESPONDIENTE'].includes(habilitacion?.estado);
   const nombreCompleto = `${estudiante.nombre || estudiante.nombres || ''} ${estudiante.apellido || estudiante.apellidos || ''}`.trim();
   const codigoSis = estudiante.codigo_universitario || estudiante.codigo_sis || '—';
   const estado = String(habilitacion?.estado || '').toUpperCase();

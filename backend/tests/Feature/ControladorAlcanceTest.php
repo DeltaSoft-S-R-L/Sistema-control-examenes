@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Asignatura;
+use App\Models\AuditLog;
 use App\Models\Ambiente;
 use App\Models\AsignacionAmbiente;
 use App\Models\Carrera;
@@ -16,6 +17,7 @@ use App\Models\Ingreso;
 use App\Models\NormaExamen;
 use App\Models\Rol;
 use App\Models\Usuario;
+use App\Services\QrTokenService;
 use App\Utilities\PasswordHasher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -29,6 +31,7 @@ class ControladorAlcanceTest extends TestCase
     private Examen $otroExamen;
     private AsignacionAmbiente $salaAsignada;
     private AsignacionAmbiente $otraSala;
+    private AsignacionAmbiente $salaOtroExamen;
     private Estudiante $estudianteSalaAsignada;
     private Estudiante $estudianteOtraSala;
 
@@ -97,7 +100,7 @@ class ControladorAlcanceTest extends TestCase
             'id_examen' => $this->examen->id_examen,
             'id_ambiente' => $otraSalaFisica->id_ambiente,
         ]);
-        $salaOtroExamen = AsignacionAmbiente::create([
+        $this->salaOtroExamen = AsignacionAmbiente::create([
             'id_examen' => $this->otroExamen->id_examen,
             'id_ambiente' => $salaAjena->id_ambiente,
         ]);
@@ -314,5 +317,194 @@ class ControladorAlcanceTest extends TestCase
             'correo' => "{$ci}@example.com",
             'estado' => 'ACTIVO',
         ]);
+    }
+
+    public function test_operador_heredado_tiene_el_mismo_alcance_en_todos_los_canales_api(): void
+    {
+        $this->controlador->update(['id_rol' => Rol::create(['nombre' => 'OPERADOR'])->id_rol]);
+        $this->actingAs($this->controlador->fresh());
+        $token = app(QrTokenService::class)->generarToken($this->estudianteSalaAsignada->id_estudiante);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteSalaAsignada);
+
+        $this->getJson('/api/examenes')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson("/api/examenes/{$this->otroExamen->id_examen}")->assertForbidden();
+        $this->getJson("/api/ingresos?id_examen={$this->otroExamen->id_examen}")->assertForbidden();
+        $this->getJson("/api/incidencias?id_examen={$this->otroExamen->id_examen}")->assertForbidden();
+        $this->getJson('/api/reportes/general?categoria=examenes')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id_examen', $this->examen->id_examen);
+        $this->getJson("/api/reportes/general?categoria=examenes&id_estudiante={$this->estudianteOtraSala->id_estudiante}")
+            ->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson("/api/reportes/general?categoria=examenes&id_examen={$this->otroExamen->id_examen}")
+            ->assertForbidden();
+
+        $casos = [
+            [$this->salaAsignada, 200],
+            [$this->otraSala, 403],
+            [$this->salaOtroExamen, 403],
+        ];
+
+        foreach ($casos as [$sala, $estado]) {
+            $ambito = [
+                'examen_id' => $sala->id_examen,
+                'id_asignacion_ambiente' => $sala->id_asignacion_ambiente,
+            ];
+            $this->postJson('/api/verificaciones/qr', $ambito + ['token' => $token])
+                ->assertStatus($estado);
+            $this->postJson('/api/verificaciones/documento', $ambito + [
+                'tipo' => 'CI',
+                'valor' => $this->estudianteSalaAsignada->ci,
+            ])->assertStatus($estado);
+            $this->postJson('/api/verificaciones/ambiente', [
+                'id_examen' => $sala->id_examen,
+                'id_asignacion_ambiente' => $sala->id_asignacion_ambiente,
+                'id_estudiante' => $this->estudianteSalaAsignada->id_estudiante,
+            ])->assertStatus($estado);
+            $this->postJson('/api/incidencias', [
+                'id_examen' => $sala->id_examen,
+                'id_asignacion_ambiente' => $sala->id_asignacion_ambiente,
+                'tipo' => 'OTRO',
+                'descripcion' => 'Incidencia de prueba de alcance',
+            ])->assertStatus($estado === 200 ? 201 : 403);
+
+            if ($estado === 403) {
+                $this->postJson('/api/ingresos', array_replace(
+                    $this->datosIngreso($this->salaAsignada, $this->estudianteSalaAsignada),
+                    ['id_examen' => $sala->id_examen, 'id_asignacion_ambiente' => $sala->id_asignacion_ambiente],
+                ))->assertForbidden()->assertJsonPath('code', 'CONTROL_NO_ASIGNADO');
+            }
+        }
+
+        $this->assertDatabaseCount('ingreso', 0);
+        $this->assertDatabaseCount('incidencia', 3);
+    }
+
+    public function test_una_asignacion_inconsistente_no_otorga_acceso_al_examen_ni_al_aula(): void
+    {
+        ControladorExamen::create([
+            'id_usuario' => $this->controlador->id_usuario,
+            'id_examen' => $this->otroExamen->id_examen,
+            'id_asignacion_ambiente' => $this->otraSala->id_asignacion_ambiente,
+        ]);
+
+        $this->actingAs($this->controlador)->getJson('/api/examenes')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonCount(1, 'data.0.asignaciones_ambiente');
+        $this->getJson("/api/examenes/{$this->otroExamen->id_examen}")->assertForbidden();
+        $this->getJson("/api/ambientes/{$this->otraSala->id_ambiente}")->assertForbidden();
+    }
+
+    public function test_asignaciones_multiples_persisten_y_operan_tras_recarga_y_reinicio_de_sesion(): void
+    {
+        $this->asignarControladorDePrueba($this->controlador, $this->otroExamen, $this->salaOtroExamen);
+        Habilitacion::create([
+            'id_examen' => $this->otroExamen->id_examen,
+            'id_estudiante' => $this->estudianteSalaAsignada->id_estudiante,
+            'id_asignacion_ambiente' => $this->salaOtroExamen->id_asignacion_ambiente,
+            'estado' => 'HABILITADO',
+        ]);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteSalaAsignada);
+
+        $sesion = $this->iniciarSesion();
+        for ($consulta = 0; $consulta < 2; $consulta++) {
+            $this->getJson('/api/examenes', $sesion)->assertOk()
+                ->assertJsonCount(2, 'data')
+                ->assertJsonPath('data.0.asignaciones_ambiente.0.id_asignacion_ambiente', $this->salaOtroExamen->id_asignacion_ambiente)
+                ->assertJsonPath('data.1.asignaciones_ambiente.0.id_asignacion_ambiente', $this->salaAsignada->id_asignacion_ambiente)
+                ->assertJsonCount(1, 'data.1.asignaciones_ambiente');
+        }
+        $this->postJson('/api/logout', [], $sesion)->assertOk();
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/api/examenes', $sesion)->assertUnauthorized();
+
+        $sesion = $this->iniciarSesion();
+        $this->getJson('/api/examenes', $sesion)->assertOk()->assertJsonCount(2, 'data');
+
+        foreach ([$this->salaAsignada, $this->salaOtroExamen] as $sala) {
+            $this->getJson("/api/examenes/{$sala->id_examen}", $sesion)->assertOk()
+                ->assertJsonPath('asignaciones_ambiente.0.id_asignacion_ambiente', $sala->id_asignacion_ambiente);
+            $respuesta = $this->postJson('/api/ingresos', $this->datosIngreso($sala, $this->estudianteSalaAsignada) + [
+                'id_usuario' => $this->controlador->id_usuario + 1000,
+            ], $sesion)->assertCreated();
+
+            $ingreso = Ingreso::findOrFail($respuesta->json('id_ingreso'));
+            $this->assertEquals($this->controlador->id_usuario, $ingreso->id_usuario);
+            $this->assertEquals($sala->id_examen, $ingreso->id_examen);
+            $this->assertEquals($sala->id_asignacion_ambiente, $ingreso->id_asignacion_ambiente);
+            $this->assertEquals($sala->id_ambiente, $ingreso->asignacionAmbiente->id_ambiente);
+
+            $auditoria = AuditLog::where('accion', 'REGISTRO_INGRESO_EXAMEN')
+                ->where('id_registro', (string) $ingreso->id_ingreso)->sole();
+            $this->assertEquals($this->controlador->id_usuario, $auditoria->id_usuario);
+            $this->assertSame((int) $sala->id_examen, $auditoria->informacion['id_examen']);
+            $this->assertSame((int) $sala->id_asignacion_ambiente, $auditoria->informacion['id_asignacion_ambiente']);
+            $this->assertSame((int) $sala->id_ambiente, $auditoria->informacion['id_ambiente']);
+        }
+
+        $this->postJson('/api/ingresos', $this->datosIngreso($this->otraSala, $this->estudianteOtraSala), $sesion)
+            ->assertForbidden();
+        $this->assertDatabaseCount('ingreso', 2);
+    }
+
+    public function test_el_cambio_y_el_retiro_de_aula_aplican_con_el_mismo_token(): void
+    {
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteSalaAsignada);
+        $this->crearFotoAprobadaParaEstudiante($this->estudianteOtraSala);
+        $sesion = $this->iniciarSesion();
+        $datosAulaAnterior = $this->datosIngreso($this->salaAsignada, $this->estudianteSalaAsignada);
+        $this->postJson('/api/ingresos', $datosAulaAnterior, $sesion)->assertCreated();
+
+        $asignacion = ControladorExamen::where('id_usuario', $this->controlador->id_usuario)->sole();
+        $asignacion->update(['id_asignacion_ambiente' => $this->otraSala->id_asignacion_ambiente]);
+        $this->getJson('/api/examenes', $sesion)->assertOk()
+            ->assertJsonPath('data.0.asignaciones_ambiente.0.id_asignacion_ambiente', $this->otraSala->id_asignacion_ambiente)
+            ->assertJsonCount(1, 'data.0.asignaciones_ambiente');
+        $this->postJson('/api/ingresos', $datosAulaAnterior, $sesion)->assertForbidden();
+        $this->getJson("/api/ingresos?id_examen={$this->examen->id_examen}", $sesion)
+            ->assertOk()->assertJsonCount(0, 'data');
+        $datosNuevaAula = $this->datosIngreso($this->otraSala, $this->estudianteOtraSala);
+        $this->postJson('/api/ingresos', $datosNuevaAula, $sesion)->assertCreated();
+
+        $asignacion->delete();
+        $this->getJson('/api/examenes', $sesion)->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson("/api/examenes/{$this->examen->id_examen}", $sesion)->assertForbidden();
+        $this->postJson('/api/ingresos', $datosNuevaAula, $sesion)->assertForbidden();
+        $this->assertDatabaseCount('ingreso', 2);
+    }
+
+    public function test_desactivar_controlador_revoca_sus_tokens_y_bloquea_su_aula(): void
+    {
+        $sesion = $this->iniciarSesion();
+        $this->getJson("/api/examenes/{$this->examen->id_examen}", $sesion)->assertOk();
+        $this->controlador->update(['estado' => 'REVOCADO']);
+        $this->app['auth']->forgetGuards();
+
+        $this->postJson('/api/ingresos', $this->datosIngreso($this->salaAsignada, $this->estudianteSalaAsignada), $sesion)
+            ->assertUnauthorized()->assertJsonPath('message', 'Su cuenta se encuentra inactiva o revocada. Contacte al administrador.');
+        $this->assertSame(0, $this->controlador->tokens()->count());
+        $this->app['auth']->forgetGuards();
+        $this->getJson('/api/examenes', $sesion)->assertUnauthorized();
+        $this->assertDatabaseCount('ingreso', 0);
+    }
+
+    private function iniciarSesion(): array
+    {
+        $this->app['auth']->forgetGuards();
+        $respuesta = $this->postJson('/api/login', [
+            'username' => $this->controlador->username,
+            'password' => 'Clave123!',
+        ])->assertOk();
+
+        return ['Authorization' => 'Bearer ' . $respuesta->json('token')];
+    }
+
+    private function datosIngreso(AsignacionAmbiente $sala, Estudiante $estudiante): array
+    {
+        return [
+            'id_examen' => $sala->id_examen,
+            'id_asignacion_ambiente' => $sala->id_asignacion_ambiente,
+            'id_habilitacion' => Habilitacion::where('id_examen', $sala->id_examen)
+                ->where('id_estudiante', $estudiante->id_estudiante)->sole()->id_habilitacion,
+        ];
     }
 }

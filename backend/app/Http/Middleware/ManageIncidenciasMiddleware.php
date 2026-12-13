@@ -16,7 +16,7 @@ class ManageIncidenciasMiddleware
         }
 
         $usuario->loadMissing('rol');
-        $rol = strtoupper((string) $usuario->rol?->nombre);
+        $rol = $usuario->rolCanonico();
 
         if (in_array($rol, ['DOCENTE', 'CONTROL_INGRESO'], true)) {
             return $next($request);

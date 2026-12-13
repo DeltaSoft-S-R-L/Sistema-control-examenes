@@ -14,7 +14,7 @@ CREATE TABLE public.ambiente (
     capacidad integer NOT NULL,
     estado character varying(20) NOT NULL,
     CONSTRAINT ck_ambiente_capacidad CHECK ((capacidad > 0)),
-    CONSTRAINT ck_ambiente_estado CHECK (((estado)::text = ANY ((ARRAY['DISPONIBLE'::character varying, 'NO_DISPONIBLE'::character varying])::text[])))
+    CONSTRAINT ck_ambiente_estado CHECK (estado IN ('DISPONIBLE', 'NO_DISPONIBLE', 'OCUPADO'))
 );
 
 
