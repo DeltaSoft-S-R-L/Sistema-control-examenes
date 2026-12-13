@@ -1,11 +1,7 @@
 
 import React, { useEffect, useState } from "react";
 import api from "../../services/api";
-
-const normalizarBusqueda = (texto) => String(texto || '')
-  .normalize('NFD')
-  .replace(/[\u0300-\u036f]/g, '')
-  .toLocaleLowerCase();
+import { filtrarMaterias } from "../../utils/filtrarMaterias";
 
 export default function AsignarMateriasModal({
   mostrar,
@@ -13,6 +9,8 @@ export default function AsignarMateriasModal({
   onCerrar,
 }) {
   const [carreras, setCarreras] = useState([]);
+  const [facultades, setFacultades] = useState([]);
+  const [idFacultad, setIdFacultad] = useState("");
   const [idCarrera, setIdCarrera] = useState("");
   const [materias, setMaterias] = useState([]);
   const [buscarMateria, setBuscarMateria] = useState("");
@@ -28,22 +26,26 @@ export default function AsignarMateriasModal({
 
     let vigente = true;
 
+    setIdFacultad("");
     setIdCarrera("");
     setMaterias([]);
     setBuscarMateria("");
     setMateriasSeleccionadas([]);
     setCarreras([]);
+    setFacultades([]);
     setError("");
     setMensaje("");
     setCargando(true);
 
     Promise.all([
+      api.get("/facultades"),
       api.get("/carreras"),
       api.get(`/usuarios/${docente.id_usuario}/materias`),
     ])
-      .then(([respuestaCarreras, respuestaAsignaciones]) => {
+      .then(([respuestaFacultades, respuestaCarreras, respuestaAsignaciones]) => {
         if (!vigente) return;
 
+        setFacultades(respuestaFacultades.data);
         setCarreras(respuestaCarreras.data);
 
         const asignaciones = respuestaAsignaciones.data.materias.map(
@@ -72,6 +74,7 @@ export default function AsignarMateriasModal({
   useEffect(() => {
     if (!mostrar || !idCarrera) {
       setMaterias([]);
+      setCargandoMaterias(false);
       return;
     }
 
@@ -172,9 +175,10 @@ export default function AsignarMateriasModal({
   const cantidadCarrera = materiasSeleccionadas.filter(
     (materia) => materia.id_carrera === Number(idCarrera)
   ).length;
-  const materiasFiltradas = materias.filter((materia) => (
-    normalizarBusqueda(`${materia.nombre} ${materia.codigo}`).includes(normalizarBusqueda(buscarMateria.trim()))
-  ));
+  const carrerasVisibles = carreras.filter((carrera) =>
+    !idFacultad || String(carrera.id_facultad) === idFacultad
+  );
+  const materiasFiltradas = filtrarMaterias(materias, buscarMateria);
 
   return (
     <div
@@ -214,37 +218,55 @@ export default function AsignarMateriasModal({
               <div className="alert alert-success">{mensaje}</div>
             )}
 
-            <div className="mb-3">
-              <label className="form-label fw-semibold" htmlFor="carrera-asignacion-docente">
-                Carrera
-              </label>
+            <div className="row g-2 mb-3">
+              <div className="col-md-6">
+                <label className="form-label fw-semibold" htmlFor="facultad-asignacion-docente">Facultad</label>
+                <select id="facultad-asignacion-docente" className="form-select" value={idFacultad}
+                  disabled={cargando || guardando}
+                  onChange={(event) => {
+                    setIdFacultad(event.target.value);
+                    setIdCarrera("");
+                    setBuscarMateria("");
+                    setMensaje("");
+                  }}>
+                  <option value="">Todas las facultades</option>
+                  {facultades.map((facultad) => (
+                    <option key={facultad.id_facultad} value={facultad.id_facultad}>{facultad.nombre}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-md-6">
+                <label className="form-label fw-semibold" htmlFor="carrera-asignacion-docente">
+                  Carrera
+                </label>
 
-              <select
-                id="carrera-asignacion-docente"
-                className="form-select"
-                value={idCarrera}
-                onChange={(event) => {
-                  setIdCarrera(event.target.value);
-                  setBuscarMateria("");
-                  setMensaje("");
-                }}
-                disabled={cargando || guardando}
-              >
-                <option value="">
-                  {cargando
-                    ? "Cargando carreras..."
-                    : "Seleccionar carrera"}
-                </option>
-
-                {carreras.map((carrera) => (
-                  <option
-                    key={carrera.id_carrera}
-                    value={carrera.id_carrera}
-                  >
-                    {carrera.nombre}
+                <select
+                  id="carrera-asignacion-docente"
+                  className="form-select"
+                  value={idCarrera}
+                  onChange={(event) => {
+                    setIdCarrera(event.target.value);
+                    setBuscarMateria("");
+                    setMensaje("");
+                  }}
+                  disabled={cargando || guardando}
+                >
+                  <option value="">
+                    {cargando
+                      ? "Cargando carreras..."
+                      : "Seleccionar carrera"}
                   </option>
-                ))}
-              </select>
+
+                  {carrerasVisibles.map((carrera) => (
+                    <option
+                      key={carrera.id_carrera}
+                      value={carrera.id_carrera}
+                    >
+                      {carrera.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="mb-3">

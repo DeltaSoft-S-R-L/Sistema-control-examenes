@@ -6,12 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreUsuarioRequest;
 use App\Models\Rol;
 use App\Models\Usuario;
+use App\Services\AsignacionMateriasDocenteService;
+use App\Services\ConfirmacionRegistroService;
 use App\Utilities\PasswordHasher;
 use Illuminate\Http\Request;
-use App\Services\ConfirmacionRegistroService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class UsuarioController extends Controller
 {
@@ -21,10 +23,19 @@ class UsuarioController extends Controller
      * Integra validación (#5), hashing criptográfico (#2) y
      * asignación de rol (#7).
      */
-    public function store(StoreUsuarioRequest $request, ConfirmacionRegistroService $confirmacion)
-    {
+    public function store(
+        StoreUsuarioRequest $request,
+        AsignacionMateriasDocenteService $asignaciones,
+        ConfirmacionRegistroService $confirmacion,
+    ) {
         $data = $request->validated();
         $rol = Rol::query()->findOrFail($data['id_rol']);
+        $materias = $data['materias'] ?? [];
+        if ($materias !== [] && strtoupper($rol->nombre) !== 'DOCENTE') {
+            throw ValidationException::withMessages([
+                'materias' => 'Solo se pueden asignar materias a usuarios con rol Docente.',
+            ]);
+        }
 
         $estado = 'ACTIVO';
         if (isset($data['estado'])) {
@@ -33,7 +44,7 @@ class UsuarioController extends Controller
             $estado = filter_var($data['is_active'], FILTER_VALIDATE_BOOLEAN) ? 'ACTIVO' : 'REVOCADO';
         }
 
-        $usuario = DB::transaction(function () use ($data, $rol, $estado, $confirmacion) {
+        $usuario = DB::transaction(function () use ($data, $rol, $estado, $materias, $asignaciones, $confirmacion) {
             $atributos = [
                 'nombre' => $data['nombre'],
                 'apellido' => $data['apellido'],
@@ -45,6 +56,9 @@ class UsuarioController extends Controller
             ];
 
             $usuario = Usuario::create($atributos);
+            if ($materias !== []) {
+                $asignaciones->reemplazar($usuario, $materias);
+            }
             $usuario->load('rol');
             $confirmacion->enviarAlConfirmar($usuario);
 
