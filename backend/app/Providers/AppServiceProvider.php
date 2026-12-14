@@ -24,6 +24,19 @@ class AppServiceProvider extends ServiceProvider
             \App\Models\Habilitacion::class,
             \App\Models\Ingreso::class,
             \App\Models\Incidencia::class,
+            \App\Models\AsignacionAmbiente::class,
+            \App\Models\Carrera::class,
+            \App\Models\Facultad::class,
+            \App\Models\ControladorExamen::class,
+            \App\Models\DocenteControlador::class,
+            \App\Models\EstudianteFoto::class,
+            \App\Models\Expulsion::class,
+            \App\Models\IntentoIngreso::class,
+            \App\Models\ReglaExamen::class,
+            \App\Models\ReglaIndividual::class,
+            \App\Models\Rol::class,
+            \App\Models\Permiso::class,
+            \App\Models\RolPermiso::class,
         ];
 
         foreach ($modelosAuditables as $modelo) {

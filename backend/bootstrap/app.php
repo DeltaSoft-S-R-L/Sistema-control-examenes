@@ -27,6 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
         'habilitaciones' => \App\Http\Middleware\ManageHabilitacionesMiddleware::class,
         'incidencias' => \App\Http\Middleware\ManageIncidenciasMiddleware::class,
         'active' => \App\Http\Middleware\EnsureUserIsActive::class,
+        'audit.mutations' => \App\Http\Middleware\AuditApiMutation::class,
     ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -21,6 +21,7 @@ import { RutaIncidencias } from "./pages/Incidencias";
 import Reportes from "./pages/Reportes";
 import ReporteDocentes from "./pages/ReporteDocentes";
 import Controladores from "./pages/Controladores";
+import AdminLogConsole from "./pages/AdminLogConsole";
 
 import { getUsuario, normalizarUsuario, ROLES } from "./utils/auth";
 
@@ -125,6 +126,7 @@ function RutasConSesion() {
               <Route path="/usuarios" element={<Usuarios />} />
               <Route path="/ambientes" element={<Ambientes />} />
               <Route path="/reportes/docentes" element={<ReporteDocentes />} />
+              <Route path="/admin/auditoria" element={<AdminLogConsole />} />
             </Route>
 
             {/* Docente y personal de control: operación del examen */}
