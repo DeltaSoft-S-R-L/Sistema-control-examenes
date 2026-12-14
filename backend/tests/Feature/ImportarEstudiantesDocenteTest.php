@@ -299,6 +299,48 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
         $this->assertSame(0, Usuario::where('username', '202600706')->count());
     }
 
+    public function test_csv_abreviado_completa_el_destino_si_la_carrera_es_unica(): void
+    {
+        $contexto = $this->crearContextoDocente();
+        Sanctum::actingAs($contexto['docente']);
+        $materia = $contexto['asignaturaAutorizada'];
+        $csv = implode("\n", [
+            'ci,codigo_universitario,nombre,apellido,correo,estado',
+            '7826001,202601201,Ana,Prueba,abreviado@example.test,ACTIVO',
+        ]);
+
+        $this->importarCsv($csv, $materia->id_asignatura, '/api/estudiantes/importar/verificar')
+            ->assertOk()
+            ->assertJsonPath('resumen.importables', 1)
+            ->assertJsonPath('data.0.carrera', 'CDOC')
+            ->assertJsonPath('data.0.asignaturas', 'MAT-AUT');
+        $this->assertDatabaseMissing('estudiante', ['codigo_universitario' => '202601201']);
+
+        $this->importarCsv($csv, $materia->id_asignatura)->assertOk()->assertJsonPath('importados', 1);
+        $estudiante = Estudiante::where('codigo_universitario', '202601201')->firstOrFail();
+        $this->assertEquals($contexto['carrera']->id_carrera, $estudiante->id_carrera);
+        $this->assertDatabaseHas('estudiante_asignatura', [
+            'id_estudiante' => $estudiante->id_estudiante,
+            'id_asignatura' => $materia->id_asignatura,
+        ]);
+
+        $otraCarrera = Carrera::create([
+            'id_facultad' => $contexto['carrera']->id_facultad,
+            'codigo' => 'CDOC2',
+            'nombre' => 'Otra carrera',
+        ]);
+        $materia->carreras()->attach($otraCarrera->id_carrera);
+        DB::table('docente_asignatura')->insert([
+            'id_usuario' => $contexto['docente']->id_usuario,
+            'id_carrera' => $otraCarrera->id_carrera,
+            'id_asignatura' => $materia->id_asignatura,
+        ]);
+
+        $this->importarCsv($csv, $materia->id_asignatura, '/api/estudiantes/importar/verificar')
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'No se puede determinar una única carrera para la materia seleccionada. Usa el CSV completo con carrera y asignaturas.');
+    }
+
     private function crearContextoDocente(): array
     {
         $rol = Rol::create(['nombre' => 'DOCENTE', 'descripcion' => 'Docente']);
