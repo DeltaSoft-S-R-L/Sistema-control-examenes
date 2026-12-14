@@ -24,7 +24,7 @@ describe('reportes generales', () => {
     await user.selectOptions(await screen.findByLabelText('Examen'), '7');
     await user.click(screen.getByRole('button', { name: 'Generar reporte' }));
 
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/reportes/general', { params: { categoria: 'asistencia', per_page: 100, page: 1, id_examen: '7' } }));
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/reportes/general', { params: { categoria: 'asistencia', per_page: 500, page: 1, id_examen: '7' } }));
     expect(await screen.findByText('20240001')).toBeInTheDocument();
     expect(screen.getByText('PRESENTE')).toBeInTheDocument();
     expect(screen.getByText('Aula 1')).toBeInTheDocument();

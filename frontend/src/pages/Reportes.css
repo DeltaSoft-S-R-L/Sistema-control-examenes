@@ -78,7 +78,7 @@
   place-items: center;
   border: 1px solid #d8e6ff;
   border-radius: 1rem;
-  color: #0d6efd;
+  color: var(--cg-navy);
   background: linear-gradient(145deg, #f3f8ff, #e8f1ff);
   font-size: 1.5rem;
 }
@@ -114,7 +114,7 @@
   align-items: flex-start;
   gap: 0.75rem;
   margin-bottom: 1.15rem;
-  color: #0d6efd;
+  color: var(--cg-navy);
 }
 
 .report-filter-heading > i {

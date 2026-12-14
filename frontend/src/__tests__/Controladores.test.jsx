@@ -40,7 +40,13 @@ describe('Personal de control de ingreso', () => {
       estado: 'ACTIVO',
       asignaciones_controlador_count: 0,
     }] } });
-    mockPost.mockResolvedValue({ data: { message: 'Personal de control creado correctamente.' } });
+    mockPost.mockResolvedValue({ data: {
+      message: 'Personal de control creado correctamente.',
+      usuario: {
+        id_usuario: 6, nombre: 'Luis', apellido: 'Vega', correo: 'luis@umss.edu.bo',
+        username: 'luis_vega', estado: 'ACTIVO', asignaciones_controlador_count: 0,
+      },
+    } });
     render(<MemoryRouter><Controladores /></MemoryRouter>);
 
     expect(await screen.findByText('Ana Paredes')).toBeInTheDocument();
@@ -57,6 +63,7 @@ describe('Personal de control de ingreso', () => {
       password: 'Inicial2026',
     }));
     expect(mockPost.mock.calls[0][1]).not.toHaveProperty('id_rol');
+    expect(await screen.findByText('Luis Vega')).toBeInTheDocument();
   });
 
   it('permite al administrador abrir las asignaciones de cualquier examen', async () => {
