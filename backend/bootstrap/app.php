@@ -12,6 +12,9 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
+    ->withCommands([
+        __DIR__.'/../app/Console/Commands',
+    ])
     ->withSchedule(function (Schedule $schedule): void {
         $schedule->command('ambientes:actualizar-estados')
             ->everyMinute()

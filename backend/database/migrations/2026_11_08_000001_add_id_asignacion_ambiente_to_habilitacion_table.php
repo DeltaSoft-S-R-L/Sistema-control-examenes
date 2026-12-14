@@ -9,20 +9,33 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // 1. Agregar id_asignacion_ambiente a la tabla habilitacion (ING-04)
-        Schema::table('habilitacion', function (Blueprint $table) {
-            $table->unsignedBigInteger('id_asignacion_ambiente')->nullable()->after('id_examen');
+        if (!Schema::hasColumn('habilitacion', 'id_asignacion_ambiente')) {
+            Schema::table('habilitacion', function (Blueprint $table) {
+                $table->unsignedBigInteger('id_asignacion_ambiente')->nullable();
+            });
+        }
 
-            $table->foreign('id_asignacion_ambiente')
-                ->references('id_asignacion_ambiente')
-                ->on('asignacion_ambiente')
-                ->nullOnDelete();
-        });
+        $tieneLlaveForanea = collect(Schema::getForeignKeys('habilitacion'))
+            ->contains(fn (array $llave): bool => $llave['columns'] === ['id_asignacion_ambiente']
+                && $llave['foreign_table'] === 'asignacion_ambiente');
 
-        // 2. Permitir que id_asignacion_ambiente sea nullable en intento_ingreso (VER-03 / ING-04)
-        Schema::table('intento_ingreso', function (Blueprint $table) {
-            $table->unsignedBigInteger('id_asignacion_ambiente')->nullable()->change();
-        });
+        if (!$tieneLlaveForanea) {
+            Schema::table('habilitacion', function (Blueprint $table) {
+                $table->foreign('id_asignacion_ambiente')
+                    ->references('id_asignacion_ambiente')
+                    ->on('asignacion_ambiente')
+                    ->nullOnDelete();
+            });
+        }
+
+        $columnaIntento = collect(Schema::getColumns('intento_ingreso'))
+            ->firstWhere('name', 'id_asignacion_ambiente');
+
+        if ($columnaIntento && !$columnaIntento['nullable']) {
+            Schema::table('intento_ingreso', function (Blueprint $table) {
+                $table->unsignedBigInteger('id_asignacion_ambiente')->nullable()->change();
+            });
+        }
     }
 
     public function down(): void
