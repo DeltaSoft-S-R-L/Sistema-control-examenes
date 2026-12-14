@@ -10,6 +10,7 @@ use App\Services\QrTokenService;
 use App\Services\CuentaEstudianteService;
 use App\Services\ImportadorEstudiantesCsvService;
 use App\Services\HistorialDisciplinarioService;
+use App\Services\ControladorAccesoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -24,12 +25,12 @@ private function esAdministrador(Request $request): bool
     return strtoupper($request->user()->rol?->nombre ?? '') === 'ADMINISTRADOR';
 }
 
-    public function index(Request $request)
+    public function index(Request $request, ControladorAccesoService $controladorAcceso)
 {
     $usuario = $request->user();
     $rol = strtoupper($usuario->rol?->nombre ?? '');
 
-    if (!in_array($rol, ['ADMINISTRADOR', 'DOCENTE'], true)) {
+    if (!in_array($rol, ['ADMINISTRADOR', 'DOCENTE', 'CONTROL_INGRESO'], true)) {
         return response()->json([
             'message' => 'No tienes permiso para consultar estudiantes.',
         ], 403);
@@ -66,6 +67,16 @@ private function esAdministrador(Request $request): bool
                 )
                 ->where('da.id_usuario', $usuario->id_usuario);
         });
+    }
+
+    if ($rol === 'CONTROL_INGRESO') {
+        $filtro = $request->validate(['id_examen' => ['required', 'integer', 'exists:examen,id_examen']]);
+        $idExamen = (int) $filtro['id_examen'];
+        abort_unless($controladorAcceso->puedeAccederExamen((int) $usuario->id_usuario, $idExamen), 403);
+        $asignaciones = $controladorAcceso->asignacionesAmbiente((int) $usuario->id_usuario, $idExamen);
+        $query->whereHas('habilitaciones', fn ($habilitaciones) => $habilitaciones
+            ->where('id_examen', $idExamen)
+            ->whereIn('id_asignacion_ambiente', $asignaciones));
     }
 
 

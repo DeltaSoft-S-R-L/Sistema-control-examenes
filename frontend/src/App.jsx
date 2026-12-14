@@ -108,9 +108,9 @@ function RutasConSesion() {
               <Route path="/controladores" element={<Controladores />} />
             </Route>
 
-            {/* Gestión académica de exámenes y habilitaciones: solo docente */}
+            {/* Exámenes y habilitaciones */}
             <Route
-              element={<ProtectedRoute rolesPermitidos={[ROLES.DOCENTE]} />}
+              element={<ProtectedRoute rolesPermitidos={[ROLES.DOCENTE, ROLES.CONTROL_INGRESO]} />}
             >
               <Route path="/examenes" element={<Examenes />} />
               <Route path="/habilitaciones" element={<Habilitaciones />} />
