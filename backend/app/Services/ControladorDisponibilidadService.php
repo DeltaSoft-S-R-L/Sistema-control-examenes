@@ -36,6 +36,10 @@ class ControladorDisponibilidadService
         $hastaExclusivo = $finNuevo->startOfDay()->addDay()->toDateString();
         $asignaciones = DB::table('controlador_examen as ce')
             ->join('examen as e', 'e.id_examen', '=', 'ce.id_examen')
+            ->join('asignacion_ambiente as aa', function ($join) {
+                $join->on('aa.id_asignacion_ambiente', '=', 'ce.id_asignacion_ambiente')
+                    ->on('aa.id_examen', '=', 'ce.id_examen');
+            })
             ->whereIn('ce.id_usuario', $idUsuarios)
             ->where('e.fecha', '>=', $desde)
             ->where('e.fecha', '<', $hastaExclusivo)
