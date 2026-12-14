@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\AccionAuditoria;
 use App\Enums\CodigoErrorVerificacion;
-use App\Enums\MotivoIntentoIngreso;
+use App\Enums\MotivoExpulsion;
 use App\Exceptions\EstudianteNoAsociadoException;
 use App\Exceptions\Qr\InvalidSignatureException;
 use App\Exceptions\Qr\TokenMalformedException;
@@ -16,10 +16,10 @@ use App\Models\Estudiante;
 use App\Models\Examen;
 use App\Models\Habilitacion;
 use App\Models\Ingreso;
-use App\Models\IntentoIngreso;
+use App\Models\AuditLog;
 use App\Services\AmbienteValidacionService;
 use App\Services\AuditService;
-use App\Services\AuditoriaService;
+use App\Services\SuplantacionService;
 use App\Services\HabilitacionService;
 use App\Services\ControladorAccesoService;
 use App\Services\PertenenciaExamenService;
@@ -168,17 +168,7 @@ class VerificacionController extends Controller
                 (int) $examen->id_examen
             );
         } catch (EstudianteNoAsociadoException $e) {
-            $this->registrarIntentoIndebidoExamenAjeno(
-                $request,
-                $estudiante,
-                (int) $examen->id_examen,
-                'QR'
-            );
-
-            return response()->json([
-                ...HabilitacionService::rechazoPertenencia((int) $examen->id_examen),
-                'estudiante' => VerificacionResource::datosEstudiante($estudiante),
-            ], 422);
+            return $this->rechazarExamenAjeno($request, $estudiante, $examen);
         }
 
         $rechazoSala = $this->respuestaSiEstudianteFueraDeSalaControl($request, $habilitacion);
@@ -336,17 +326,7 @@ class VerificacionController extends Controller
                 (int) $examen->id_examen
             );
         } catch (EstudianteNoAsociadoException $e) {
-            $this->registrarIntentoIndebidoExamenAjeno(
-                $request,
-                $estudiante,
-                (int) $examen->id_examen,
-                'DOCUMENTO'
-            );
-
-            return response()->json([
-                ...HabilitacionService::rechazoPertenencia((int) $examen->id_examen),
-                'estudiante' => VerificacionResource::datosEstudiante($estudiante),
-            ], 422);
+            return $this->rechazarExamenAjeno($request, $estudiante, $examen);
         }
 
         $rechazoSala = $this->respuestaSiEstudianteFueraDeSalaControl($request, $habilitacion);
@@ -544,61 +524,81 @@ class VerificacionController extends Controller
             ->exists();
     }
 
-        /**
-     * Registrar intento indebido de ingreso a examen ajeno y su auditoría.
-     */
-    private function registrarIntentoIndebidoExamenAjeno(
-        Request $request,
-        Estudiante $estudiante,
-        int $idExamen,
-        string $metodo
-    ): void {
-        $idUsuario = Auth::guard('sanctum')->id()
-            ?? $request->user()?->id_usuario
-            ?? $request->user()?->id;
+    private function rechazarExamenAjeno(Request $request, Estudiante $estudiante, Examen $examen): JsonResponse
+    {
+        $ambiente = $request->integer('id_asignacion_ambiente');
+        $ambienteValido = AsignacionAmbiente::where('id_examen', $examen->id_examen)->whereKey($ambiente)->exists();
 
-        $idAsignacionAmbiente = $request->input('id_asignacion_ambiente')
-            ?? $request->input('asignacion_ambiente_id')
-            ?? $request->input('ambiente_id');
+        return response()->json([
+            ...HabilitacionService::rechazoPertenencia((int) $examen->id_examen),
+            'estudiante' => VerificacionResource::datosEstudiante($estudiante),
+            'confirmacion_suplantacion' => SuplantacionService::token(
+                $request->user(),
+                (int) $estudiante->id_estudiante,
+                (int) $examen->id_examen,
+                $ambienteValido ? $ambiente : null,
+                CodigoErrorVerificacion::NO_ASOCIADO->value
+            ),
+        ], 422);
+    }
 
-        try {
-            IntentoIngreso::create([
-                'id_estudiante'          => $estudiante->id_estudiante,
-                'id_examen'              => $idExamen,
-                'id_asignacion_ambiente' => $idAsignacionAmbiente
-                    ? (int) $idAsignacionAmbiente
-                    : null,
-                'id_usuario'             => $idUsuario ? (int) $idUsuario : null,
-                'fecha_hora'             => now(),
-                'motivo'                 => MotivoIntentoIngreso::EXAMEN_NO_CORRESPONDIENTE->value,
-            ]);
-        } catch (\Throwable $e) {
-            Log::error('Error al persistir intento de ingreso indebido: ' . $e->getMessage(), [
-                'id_estudiante' => $estudiante->id_estudiante,
-                'id_examen'     => $idExamen,
-                'exception'     => $e,
-            ]);
+    public function registrarSuplantacion(Request $request, ControladorAccesoService $controladorAcceso): JsonResponse
+    {
+        $datos = $request->validate([
+            'confirmacion' => ['required', 'string', 'max:4096'],
+            'descripcion' => ['required', 'string', 'max:500'],
+        ]);
+        $usuario = $request->user();
+        $contexto = SuplantacionService::leer($datos['confirmacion'], $usuario);
+        $examen = Examen::findOrFail($contexto['id_examen']);
+        $request->merge(['id_asignacion_ambiente' => $contexto['id_asignacion_ambiente']]);
+        $rechazo = $this->respuestaSiControladorNoAsignado($request, (int) $examen->id_examen, $controladorAcceso);
+        if ($rechazo) {
+            return $rechazo;
         }
-
-        try {
-            AuditService::registrar(
-                accion: AccionAuditoria::INTENTO_INGRESO_EXAMEN_AJENO->value,
-                entidad: 'estudiante',
-                idRegistro: (string) $estudiante->id_estudiante,
-                informacion: [
-                    'id_examen_intentado' => $idExamen,
-                    'metodo'              => $metodo,
-                    'motivo'              => MotivoIntentoIngreso::EXAMEN_NO_CORRESPONDIENTE->value,
-                ],
-                idUsuario: $idUsuario
+        if ($usuario->rolCanonico() === 'DOCENTE') {
+            abort_unless(
+                $examen->accesiblePara($usuario) && $this->docentePuedeVerificar(
+                    $request, $contexto['id_estudiante'], (int) $examen->id_asignatura
+                ),
+                403,
+                'No tiene acceso a este examen o estudiante.'
             );
-        } catch (\Throwable $e) {
-            Log::error('Error al registrar auditoría de intento de ingreso indebido: ' . $e->getMessage(), [
-                'id_estudiante' => $estudiante->id_estudiante,
-                'id_examen'     => $idExamen,
-                'exception'     => $e,
-            ]);
         }
+
+        $registrada = DB::transaction(function () use ($contexto, $datos, $usuario) {
+            $estudiante = Estudiante::query()->lockForUpdate()->findOrFail($contexto['id_estudiante']);
+            $accion = AccionAuditoria::REGISTRO_SUPLANTACION_ESTUDIANTE;
+            $yaRegistrada = AuditLog::query()->where('entidad', 'estudiante')
+                ->where('accion', $accion->value)
+                ->where('id_registro', (string) $estudiante->id_estudiante)
+                ->whereJsonContains('informacion->id_examen', $contexto['id_examen'])
+                ->exists();
+            if ($yaRegistrada) {
+                return false;
+            }
+
+            AuditService::registrarAtomico(
+                accion: $accion,
+                entidad: 'estudiante',
+                idRegistro: $estudiante->id_estudiante,
+                informacion: [
+                    'id_estudiante' => $contexto['id_estudiante'],
+                    'id_examen' => $contexto['id_examen'],
+                    'id_asignacion_ambiente' => $contexto['id_asignacion_ambiente'],
+                    'motivo_rechazo' => $contexto['motivo_rechazo'],
+                    'motivo' => MotivoExpulsion::SUPLANTACION_IDENTIDAD->value,
+                    'descripcion' => $datos['descripcion'],
+                ],
+                idUsuario: $usuario->id_usuario
+            );
+
+            return true;
+        });
+
+        return response()->json([
+            'message' => $registrada ? 'Suplantación registrada.' : 'La suplantación ya estaba registrada.',
+        ], $registrada ? 201 : 200);
     }
 
     /**
@@ -720,8 +720,7 @@ class VerificacionController extends Controller
         // Validar correspondencia del ambiente
         $resultado = $ambienteService->validarCorrespondencia(
             $habilitacion,
-            (int) $validated['id_asignacion_ambiente'],
-            (int) $idUsuario
+            (int) $validated['id_asignacion_ambiente']
         );
 
         if (!$resultado['valido']) {
@@ -731,6 +730,13 @@ class VerificacionController extends Controller
                 'error'             => CodigoErrorVerificacion::AULA_INCORRECTA->value,
                 'ambiente_asignado' => $resultado['ambiente_asignado'],
                 'estudiante'        => VerificacionResource::datosEstudiante($habilitacion->estudiante),
+                'confirmacion_suplantacion' => SuplantacionService::token(
+                    $request->user(),
+                    (int) $habilitacion->id_estudiante,
+                    (int) $habilitacion->id_examen,
+                    (int) $validated['id_asignacion_ambiente'],
+                    CodigoErrorVerificacion::AULA_INCORRECTA->value
+                ),
             ], 422);
         }
 

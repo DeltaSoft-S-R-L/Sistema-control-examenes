@@ -6,6 +6,7 @@ namespace Tests\Feature\Sprint4;
 
 use App\Models\Asignatura;
 use App\Models\AuditLog;
+use App\Services\HistorialDisciplinarioService;
 use App\Models\Carrera;
 use App\Models\Estudiante;
 use App\Models\Examen;
@@ -254,13 +255,7 @@ class Ver03IntentoExamenAjenoTest extends TestCase
         ])->assertUnprocessable()->assertJsonPath('message', $mensaje);
     }
 
-    /**
-     * Caso 2 (QR): Estudiante válido intenta ingresar a un examen al que NO está habilitado
-     * -> Respuesta HTTP 422 con código NO_ASOCIADO,
-     * assert en BD de que existe el registro en intento_ingreso con motivo = 'EXAMEN_NO_CORRESPONDIENTE',
-     * y assert en audit_logs con la acción INTENTO_INGRESO_EXAMEN_AJENO.
-     */
-    public function test_estudiante_intenta_ingresar_a_examen_ajeno_por_qr_retorna_422_y_registra_intento_y_auditoria(): void
+    public function test_examen_ajeno_por_qr_solo_registra_suplantacion_si_el_operador_confirma(): void
     {
         $conteoIntentosPrevio = IntentoIngreso::count();
         $conteoAuditoriasPrevio = AuditLog::count();
@@ -282,36 +277,36 @@ class Ver03IntentoExamenAjenoTest extends TestCase
             ]);
         $this->assertEstudianteAjenoConFoto($response);
 
-        // Verificar persistencia en intento_ingreso
-        $this->assertSame($conteoIntentosPrevio + 1, IntentoIngreso::count(), 'Debe crearse exactamente un registro en intento_ingreso.');
+        $this->assertSame($conteoIntentosPrevio, IntentoIngreso::count());
+        $this->assertSame($conteoAuditoriasPrevio, AuditLog::count());
+        $idEstudiante = $this->estudianteEnExamenB->id_estudiante;
+        $this->assertFalse(HistorialDisciplinarioService::tieneAntecedentes($idEstudiante));
+        $confirmacion = $response->json('confirmacion_suplantacion');
+        $this->assertNotEmpty($confirmacion);
 
-        $this->assertDatabaseHas('intento_ingreso', [
-            'id_estudiante' => $this->estudianteEnExamenB->id_estudiante,
-            'id_examen'     => $this->examenA->id_examen,
-            'motivo'        => 'EXAMEN_NO_CORRESPONDIENTE',
-            'id_usuario'    => $this->controlUser->id_usuario,
-        ]);
+        $url = '/api/verificaciones/suplantacion';
+        $this->postJson($url, ['confirmacion' => $confirmacion])->assertUnprocessable();
+        $this->postJson($url, ['confirmacion' => 'invalida', 'descripcion' => 'Identidad cotejada.'])->assertForbidden();
 
-        // Verificar registro en audit_logs
-        $this->assertSame($conteoAuditoriasPrevio + 1, AuditLog::count(), 'Debe crearse un registro en audit_logs.');
+        $decision = ['confirmacion' => $confirmacion, 'descripcion' => 'La persona no coincidía con la identidad presentada.'];
+        $this->postJson($url, $decision)->assertCreated();
+        $this->postJson($url, $decision)->assertOk();
+        $this->assertSame($conteoAuditoriasPrevio + 1, AuditLog::count());
+        $this->assertSame($conteoIntentosPrevio, IntentoIngreso::count());
 
-        $ultimoLog = AuditLog::latest('id_audit_log')->first();
-        $this->assertNotNull($ultimoLog);
-        $this->assertSame('INTENTO_INGRESO_EXAMEN_AJENO', $ultimoLog->accion);
-        $this->assertSame('estudiante', $ultimoLog->entidad);
-        $this->assertSame((string) $this->estudianteEnExamenB->id_estudiante, $ultimoLog->id_registro);
-        $this->assertSame($this->controlUser->id_usuario, $ultimoLog->id_usuario);
-        $this->assertSame('EXAMEN_NO_CORRESPONDIENTE', $ultimoLog->informacion['motivo'] ?? null);
-        $this->assertSame($this->examenA->id_examen, $ultimoLog->informacion['id_examen_intentado'] ?? null);
-        $this->assertSame('QR', $ultimoLog->informacion['metodo'] ?? null);
+        $registro = AuditLog::latest('id_audit_log')->firstOrFail();
+        $this->assertSame('REGISTRO_SUPLANTACION_ESTUDIANTE', $registro->accion);
+        $this->assertSame($this->controlUser->id_usuario, $registro->id_usuario);
+        $this->assertSame($this->examenA->id_examen, $registro->informacion['id_examen']);
+        $historial = HistorialDisciplinarioService::antecedentes($idEstudiante);
+        $this->assertSame('SUPLANTACION_IDENTIDAD', $historial[0]['motivo']);
+        $this->assertSame($decision['descripcion'], $historial[0]['detalle']);
     }
 
-    /**
-     * Caso 2 (Documento): Estudiante intenta ingresar a examen ajeno por CI/SIS
-     * -> Respuesta HTTP 422 con código NO_ASOCIADO y registro en intento_ingreso y audit_logs.
-     */
-    public function test_estudiante_intenta_ingresar_a_examen_ajeno_por_documento_retorna_422_y_registra_intento_y_auditoria(): void
+    public function test_examen_ajeno_por_documento_rechaza_sin_guardar_registros(): void
     {
+        $auditoria = AuditLog::count();
+        $intentos = IntentoIngreso::count();
         // Estudiante B intenta ingresar al examen A usando CI
         $response = $this->withHeaders([
             'Authorization' => "Bearer {$this->controlToken}",
@@ -330,19 +325,10 @@ class Ver03IntentoExamenAjenoTest extends TestCase
             ]);
         $this->assertEstudianteAjenoConFoto($response);
 
-        $this->assertDatabaseHas('intento_ingreso', [
-            'id_estudiante' => $this->estudianteEnExamenB->id_estudiante,
-            'id_examen'     => $this->examenA->id_examen,
-            'motivo'        => 'EXAMEN_NO_CORRESPONDIENTE',
-            'id_usuario'    => $this->controlUser->id_usuario,
-        ]);
-
-        $this->assertDatabaseHas('audit_logs', [
-            'accion'      => 'INTENTO_INGRESO_EXAMEN_AJENO',
-            'entidad'     => 'estudiante',
-            'id_registro' => (string) $this->estudianteEnExamenB->id_estudiante,
-            'id_usuario'  => $this->controlUser->id_usuario,
-        ]);
+        $this->assertNotEmpty($response->json('confirmacion_suplantacion'));
+        $this->assertSame($intentos, IntentoIngreso::count());
+        $this->assertSame($auditoria, AuditLog::count());
+        $this->assertFalse(HistorialDisciplinarioService::tieneAntecedentes($this->estudianteEnExamenB->id_estudiante));
     }
 
     private function assertEstudianteAjenoConFoto(TestResponse $response): void
@@ -368,11 +354,7 @@ class Ver03IntentoExamenAjenoTest extends TestCase
         ]);
     }
 
-    /**
-     * Caso 3: Verificar que el id_usuario registrado en intento_ingreso coincida con el usuario
-     * autenticado que envió la petición.
-     */
-    public function test_id_usuario_registrado_en_intento_ingreso_coincide_con_usuario_autenticado(): void
+    public function test_solo_el_operador_que_verifico_puede_confirmar_suplantacion(): void
     {
         // Crear un segundo operador de control
         $segundoOperador = Usuario::create([
@@ -397,16 +379,23 @@ class Ver03IntentoExamenAjenoTest extends TestCase
 
         $response->assertStatus(422);
 
-        $intento = IntentoIngreso::where('id_estudiante', $this->estudianteEnExamenB->id_estudiante)
-            ->where('id_examen', $this->examenA->id_examen)
-            ->latest('id_intento')
-            ->first();
+        $decision = [
+            'confirmacion' => $response->json('confirmacion_suplantacion'),
+            'descripcion' => 'Contraste de identidad confirmado.',
+        ];
+        $this->app['auth']->forgetGuards();
+        $this->withToken($this->controlToken)
+            ->postJson('/api/verificaciones/suplantacion', $decision)->assertForbidden();
 
-        $this->assertNotNull($intento);
-        $this->assertSame(
-            $segundoOperador->id_usuario,
-            $intento->id_usuario,
-            'El id_usuario en intento_ingreso debe coincidir exactamente con el usuario autenticado que envió la petición.'
-        );
+        $this->app['auth']->forgetGuards();
+        $this->withToken($tokenSegundoOperador)
+            ->postJson('/api/verificaciones/suplantacion', $decision)->assertCreated();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'entidad' => 'estudiante',
+            'id_registro' => (string) $this->estudianteEnExamenB->id_estudiante,
+            'accion' => 'REGISTRO_SUPLANTACION_ESTUDIANTE',
+            'id_usuario' => $segundoOperador->id_usuario,
+        ]);
     }
 }

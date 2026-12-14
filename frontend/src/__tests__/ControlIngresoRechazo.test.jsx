@@ -6,6 +6,11 @@ import ControlIngreso from '../pages/ControlIngreso';
 import StudentCard from '../components/estudiantes/StudentCard';
 import api from '../services/api';
 
+// jsdom no implementa todavía la apertura y el cierre de <dialog>.
+HTMLDialogElement.prototype.showModal ??= function () { this.setAttribute('open', ''); };
+HTMLDialogElement.prototype.close ??= function () { this.removeAttribute('open'); };
+
+
 // Mock de la API de axios
 vi.mock('../services/api', () => ({
   default: {
@@ -26,6 +31,7 @@ describe('Pruebas de interfaz de usuario - Respuesta de Examen No Correspondient
 
   beforeEach(() => {
     vi.clearAllMocks();
+    api.post.mockReset();
     window.HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
     api.get.mockImplementation((url) => url === '/examenes'
       ? Promise.resolve({ data: listaExamenesMock })
@@ -55,7 +61,7 @@ describe('Pruebas de interfaz de usuario - Respuesta de Examen No Correspondient
       },
     });
 
-    render(<ControlIngreso />);
+    render(<ControlIngreso metodoInicial="ci_sis" />);
 
     // Esperar a que se carguen los exámenes
     await waitFor(() => {
@@ -96,6 +102,44 @@ describe('Pruebas de interfaz de usuario - Respuesta de Examen No Correspondient
     expect(inputLimpio.value).toBe('');
   });
 
+  it.each(['rechazar', 'confirmar'])('permite %s un rechazo con una posible suplantación', async (decision) => {
+    const user = userEvent.setup();
+    api.post.mockRejectedValueOnce({ response: { status: 422, data: {
+      code: 'NO_ASOCIADO',
+      message: 'El estudiante no pertenece a este examen.',
+      estudiante: { id: 55, nombre: 'Carlos', apellido: 'Fernández' },
+      confirmacion_suplantacion: 'comprobante-de-prueba',
+    } } });
+    if (decision === 'confirmar') api.post.mockResolvedValueOnce({ data: { message: 'Suplantación registrada.' } });
+
+    render(<ControlIngreso metodoInicial="ci_sis" />);
+    await screen.findByRole('option', { name: /Primer Parcial/ });
+    await user.type(screen.getByPlaceholderText(/Ej. 1234567/i), '8877665');
+    await user.click(screen.getByRole('button', { name: /Verificar Estudiante/i }));
+
+    const botonRechazo = await screen.findByRole('button', { name: 'Rechazar sin registrar' });
+    expect(screen.queryByRole('button', { name: /Autorizar e Ingresar/i })).not.toBeInTheDocument();
+    if (decision === 'rechazar') {
+      await user.click(botonRechazo);
+      expect(api.post).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Carlos Fernández')).not.toBeInTheDocument();
+      return;
+    }
+
+    await user.click(screen.getByRole('button', { name: /Registrar suplantación/ }));
+    expect(api.post).toHaveBeenCalledTimes(1);
+    const confirmar = screen.getByRole('button', { name: 'Confirmar suplantación' });
+    expect(confirmar).toBeDisabled();
+    await user.type(screen.getByLabelText('Describe qué evidencia verificaste'), 'La identidad cotejada no coincide.');
+    await user.click(confirmar);
+
+    expect(api.post).toHaveBeenLastCalledWith('/verificaciones/suplantacion', {
+      confirmacion: 'comprobante-de-prueba',
+      descripcion: 'La identidad cotejada no coincide.',
+    });
+    expect(await screen.findByText('Suplantación registrada en el historial disciplinario.')).toBeInTheDocument();
+  });
+
   it('debe mostrar mensaje de alerta cuando el backend responde con error HTTP (ej. 404 o 422)', async () => {
     const user = userEvent.setup();
 
@@ -109,7 +153,7 @@ describe('Pruebas de interfaz de usuario - Respuesta de Examen No Correspondient
       },
     });
 
-    render(<ControlIngreso />);
+    render(<ControlIngreso metodoInicial="ci_sis" />);
 
     await waitFor(() => {
       expect(screen.getByText(/Primer Parcial - Ingeniería de Software/i)).toBeInTheDocument();
@@ -141,7 +185,7 @@ describe('Pruebas de interfaz de usuario - Respuesta de Examen No Correspondient
       },
     });
 
-    render(<ControlIngreso />);
+    render(<ControlIngreso metodoInicial="ci_sis" />);
     const verificar = screen.getByRole('button', { name: /Verificar Estudiante/i });
     await waitFor(() => expect(verificar).toBeEnabled());
     fireEvent.change(screen.getByPlaceholderText(/Ej. 1234567/i), { target: { value: '99887766' } });
@@ -168,7 +212,7 @@ describe('Pruebas de interfaz de usuario - Respuesta de Examen No Correspondient
       } })
       .mockRejectedValueOnce({ response: { status: 409, data: { code: 'FOTO_OBLIGATORIA', message: mensaje } } });
 
-    render(<ControlIngreso />);
+    render(<ControlIngreso metodoInicial="ci_sis" />);
     const verificar = screen.getByRole('button', { name: /Verificar Estudiante/i });
     await waitFor(() => expect(verificar).toBeEnabled());
     fireEvent.change(screen.getByPlaceholderText(/Ej. 1234567/i), { target: { value: '99887766' } });
@@ -188,7 +232,7 @@ describe('Pruebas de interfaz de usuario - Respuesta de Examen No Correspondient
       },
     });
 
-    render(<ControlIngreso />);
+    render(<ControlIngreso metodoInicial="ci_sis" />);
     await screen.findByText(/Primer Parcial - Ingeniería de Software/i);
     await user.type(screen.getByPlaceholderText(/Ej. 1234567/i), '99887766');
     await user.click(screen.getByRole('button', { name: /Verificar Estudiante/i }));
@@ -215,7 +259,7 @@ describe('Pruebas de interfaz de usuario - Respuesta de Examen No Correspondient
       },
     });
 
-    render(<ControlIngreso />);
+    render(<ControlIngreso metodoInicial="ci_sis" />);
     await screen.findByText(/Primer Parcial - Ingeniería de Software/i);
     await user.type(screen.getByPlaceholderText(/Ej. 1234567/i), '8877665');
     await user.click(screen.getByRole('button', { name: /Verificar Estudiante/i }));
@@ -324,7 +368,7 @@ describe('Pruebas de interfaz de usuario - Respuesta de Examen No Correspondient
       },
     });
 
-    render(<ControlIngreso />);
+    render(<ControlIngreso metodoInicial="ci_sis" />);
 
     await waitFor(() => {
       expect(screen.getByText(/Primer Parcial - Ingeniería de Software/i)).toBeInTheDocument();
@@ -407,7 +451,7 @@ it('registra automáticamente y distingue el ingreso tras una autorización exce
     } })
     .mockResolvedValueOnce({ data: ingresoExcepcional });
 
-  render(<ControlIngreso />);
+  render(<ControlIngreso metodoInicial="ci_sis" />);
   await screen.findByText(/Primer Parcial - Ingeniería de Software/i);
   await user.type(screen.getByPlaceholderText(/Ej. 1234567/i), '8877665');
   await user.click(screen.getByRole('button', { name: /Verificar Estudiante/i }));

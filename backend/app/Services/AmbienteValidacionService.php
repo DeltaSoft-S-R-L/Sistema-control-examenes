@@ -4,12 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Enums\AccionAuditoria;
-use App\Enums\MotivoIntentoIngreso;
 use App\Models\AsignacionAmbiente;
 use App\Models\Habilitacion;
-use App\Models\IntentoIngreso;
-use Illuminate\Support\Facades\Log;
 
 class AmbienteValidacionService
 {
@@ -20,8 +16,7 @@ class AmbienteValidacionService
      */
     public function validarCorrespondencia(
         Habilitacion $habilitacion,
-        int $idAsignacionAmbienteActual,
-        int $idUsuario
+        int $idAsignacionAmbienteActual
     ): array {
         // Compatibilidad hacia atrás: si no tiene aula individual asignada, se permite ingresar en cualquier ambiente válido del examen
         if ($habilitacion->id_asignacion_ambiente === null) {
@@ -46,46 +41,6 @@ class AmbienteValidacionService
         // DISCREPANCIA DETECTADA: El estudiante tiene asignada otra aula
         $asignacionCorrecta = AsignacionAmbiente::with('ambiente')->find($habilitacion->id_asignacion_ambiente);
         $ambienteData = $this->formatearAmbiente($asignacionCorrecta);
-
-        // 1. Persistir anomalía en intento_ingreso con motivo = MotivoIntentoIngreso::AULA_INCORRECTA
-        try {
-            IntentoIngreso::create([
-                'id_estudiante'          => $habilitacion->id_estudiante,
-                'id_examen'              => (int) $habilitacion->id_examen,
-                'id_asignacion_ambiente' => $idAsignacionAmbienteActual,
-                'id_usuario'             => $idUsuario,
-                'fecha_hora'             => now(),
-                'motivo'                 => MotivoIntentoIngreso::AULA_INCORRECTA->value,
-            ]);
-        } catch (\Throwable $e) {
-            Log::error('Error al registrar intento con aula incorrecta: ' . $e->getMessage(), [
-                'id_habilitacion' => $habilitacion->id_habilitacion,
-                'exception'       => $e,
-            ]);
-        }
-
-        // 2. Registrar en audit_logs mediante AuditService
-        try {
-            AuditService::registrar(
-                accion: AccionAuditoria::DISCREPANCIA_AMBIENTE_INGRESO->value,
-                entidad: 'ingreso',
-                idRegistro: (string) $habilitacion->id_habilitacion,
-                informacion: [
-                    'id_estudiante'                   => $habilitacion->id_estudiante,
-                    'id_examen'                       => (int) $habilitacion->id_examen,
-                    'id_asignacion_ambiente_puerta'   => $idAsignacionAmbienteActual,
-                    'id_asignacion_ambiente_asignada' => (int) $habilitacion->id_asignacion_ambiente,
-                    'ambiente_asignado'               => $ambienteData,
-                    'motivo'                          => MotivoIntentoIngreso::AULA_INCORRECTA->value,
-                ],
-                idUsuario: $idUsuario
-            );
-        } catch (\Throwable $e) {
-            Log::error('Error al registrar auditoría de discrepancia de ambiente: ' . $e->getMessage(), [
-                'id_habilitacion' => $habilitacion->id_habilitacion,
-                'exception'       => $e,
-            ]);
-        }
 
         return [
             'valido'            => false,

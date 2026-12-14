@@ -230,9 +230,9 @@ class Ing04ValidacionAmbienteTest extends TestCase
      * Caso 2 (Discrepancia de Ambiente - Aula Incorrecta - ING-04):
      * El estudiante está asignado al Aula 691B, pero intenta ingresar por la puerta del Aula 690A del mismo examen.
      * Retorna código 'AULA_INCORRECTA', incluye el objeto ambiente_asignado con "nombre": "Aula 691B",
-     * NO crea registro en la tabla ingreso, y SÍ crea el registro en intento_ingreso con motivo = 'AULA_INCORRECTA' y en audit_logs.
+     * No crea ingreso, intento ni registro de auditoría automático.
      */
-    public function test_discrepancia_de_ambiente_retorna_422_aula_incorrecta_y_registra_anomalias(): void
+    public function test_discrepancia_de_ambiente_retorna_422_aula_incorrecta_sin_registro(): void
     {
         $response = $this->withHeaders([
             'Authorization' => "Bearer {$this->controlToken}",
@@ -275,8 +275,8 @@ class Ing04ValidacionAmbienteTest extends TestCase
         // 1. NO crea registro en la tabla ingreso
         $this->assertDatabaseCount('ingreso', 0);
 
-        // 2. SÍ crea el registro en intento_ingreso con motivo = 'AULA_INCORRECTA'
-        $this->assertDatabaseHas('intento_ingreso', [
+        $this->assertNotEmpty($response->json('confirmacion_suplantacion'));
+        $this->assertDatabaseMissing('intento_ingreso', [
             'id_estudiante'          => $this->estudiante691B->id_estudiante,
             'id_examen'              => $this->examen->id_examen,
             'id_asignacion_ambiente' => $this->asignacion690A->id_asignacion_ambiente,
@@ -284,8 +284,7 @@ class Ing04ValidacionAmbienteTest extends TestCase
             'motivo'                 => 'AULA_INCORRECTA',
         ]);
 
-        // 3. SÍ crea el registro en audit_logs
-        $this->assertDatabaseHas('audit_logs', [
+        $this->assertDatabaseMissing('audit_logs', [
             'accion'     => 'DISCREPANCIA_AMBIENTE_INGRESO',
             'entidad'    => 'ingreso',
             'id_usuario' => $this->controlUser->id_usuario,

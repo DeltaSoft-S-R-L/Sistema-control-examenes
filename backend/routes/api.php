@@ -305,6 +305,8 @@ Route::get('/docente/mis-materias', [
     */
     Route::post('/verificaciones/qr', [VerificacionController::class, 'verificarPorQr'])
         ->middleware(['role:CONTROL_INGRESO,DOCENTE', 'throttle:60,1']);
+    Route::post('/verificaciones/suplantacion', [VerificacionController::class, 'registrarSuplantacion'])
+        ->middleware(['role:CONTROL_INGRESO,DOCENTE', 'throttle:10,1']);
     Route::post('/verificaciones/documento', [VerificacionController::class, 'verificarPorDocumento'])
         ->middleware(['role:CONTROL_INGRESO,DOCENTE', 'throttle:60,1']);
     Route::post('/verificaciones/ambiente', [VerificacionController::class, 'verificarAmbiente'])

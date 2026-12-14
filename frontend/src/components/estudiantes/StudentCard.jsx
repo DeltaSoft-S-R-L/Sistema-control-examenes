@@ -57,6 +57,7 @@ export default function StudentCard({
   examen,
   onSiguiente,
   onVerMotivo,
+  onReportarSuplantacion,
 }) {
   if (!estudiante) return null;
 
@@ -148,8 +149,14 @@ export default function StudentCard({
           <strong className="fs-5 text-dark">{nombreCompleto}</strong>
           <div className="small mt-1">C.I.: {estudiante.ci || '—'} <span className="mx-1">·</span> Código SIS: {codigoSis}</div>
         </div>
-        <button type="button" className="btn btn-outline-warning w-100 py-2 fw-bold" onClick={onSiguiente}>
-          <i className="bi bi-arrow-right-circle me-2" aria-hidden="true"></i>Siguiente estudiante
+        {onReportarSuplantacion && (
+          <button type="button" className="btn btn-outline-danger w-100 mt-3 py-2 fw-bold" onClick={onReportarSuplantacion}>
+            Registrar suplantación…
+          </button>
+        )}
+        <button type="button" className="btn btn-outline-warning w-100 py-2 fw-bold mt-2" onClick={onSiguiente}>
+          <i className="bi bi-arrow-right-circle me-2" aria-hidden="true"></i>
+          {onReportarSuplantacion ? 'Rechazar sin registrar' : 'Siguiente estudiante'}
         </button>
       </section>
     );
@@ -165,7 +172,7 @@ export default function StudentCard({
           <i className="bi bi-exclamation-octagon-fill" aria-hidden="true"></i>
           <div>
             <p className="student-card__exam-warning-kicker mb-1">Estudiante No Asociado · Acceso denegado</p>
-            <h2 className="student-card__exam-warning-title">El estudiante no pertenece a este examen</h2>
+            <h2 className="student-card__exam-warning-title">{habilitacion?.mensaje || 'El estudiante no pertenece a este examen'}</h2>
           </div>
         </div>
         <dl className="student-card__exam-context mb-3">
@@ -182,8 +189,14 @@ export default function StudentCard({
         <button type="button" className="btn btn-light border border-danger-subtle w-100 mt-3 py-2 fw-bold text-danger" onClick={onVerMotivo}>
           <i className="bi bi-info-circle me-2" aria-hidden="true"></i>Ver motivo
         </button>
-        <button type="button" className="btn btn-outline-danger w-100 mt-3 py-2 fw-bold" onClick={onSiguiente}>
-          <i className="bi bi-arrow-right-circle me-2" aria-hidden="true"></i>Siguiente estudiante
+        {onReportarSuplantacion && (
+          <button type="button" className="btn btn-outline-danger w-100 mt-3 py-2 fw-bold" onClick={onReportarSuplantacion}>
+            Registrar suplantación…
+          </button>
+        )}
+        <button type="button" className="btn btn-outline-danger w-100 mt-3 py-2 fw-bold mt-2" onClick={onSiguiente}>
+          <i className="bi bi-arrow-right-circle me-2" aria-hidden="true"></i>
+          {onReportarSuplantacion ? 'Rechazar sin registrar' : 'Siguiente estudiante'}
         </button>
       </section>
     );

@@ -2,9 +2,7 @@
 
 namespace Tests\Feature\Sprint4;
 
-use App\Enums\AccionAuditoria;
 use App\Enums\CodigoErrorVerificacion;
-use App\Enums\MotivoIntentoIngreso;
 use App\Models\Ambiente;
 use App\Models\AsignacionAmbiente;
 use App\Models\AuditLog;
@@ -246,7 +244,7 @@ class Ver03ExamenNoCorrespondienteTest extends TestCase
     }
 
     // ─────────────────────────────────────────────────────────────────
-    // B. Estudiante de otra materia → 422 (NO_ASOCIADO) + log
+    // B. Estudiante de otra materia → 422 (NO_ASOCIADO) sin registro
     // ─────────────────────────────────────────────────────────────────
 
     public function test_estudiante_de_otra_materia_es_rechazado_en_examen_ajeno(): void
@@ -266,7 +264,7 @@ class Ver03ExamenNoCorrespondienteTest extends TestCase
             ]);
     }
 
-    public function test_rechazo_por_examen_ajeno_genera_registro_en_auditoria(): void
+    public function test_rechazo_por_examen_ajeno_no_genera_intento_ni_auditoria(): void
     {
         $auditAntes = AuditLog::count();
         $intentosAntes = IntentoIngreso::count();
@@ -281,19 +279,9 @@ class Ver03ExamenNoCorrespondienteTest extends TestCase
         $response->assertStatus(422)
             ->assertJsonPath('code', CodigoErrorVerificacion::NO_ASOCIADO->value);
 
-        // Debe haberse creado registro de auditoría e intento rechazado
-        $this->assertGreaterThan($auditAntes, AuditLog::count());
-        $this->assertGreaterThan($intentosAntes, IntentoIngreso::count());
-
-        $log = AuditLog::latest('id_audit_log')->first();
-        $this->assertNotNull($log);
-        $this->assertEquals(AccionAuditoria::INTENTO_INGRESO_EXAMEN_AJENO->value, $log->accion);
-        $this->assertEquals('estudiante', $log->entidad);
-        $this->assertEquals((string) $this->estudianteDeB->id_estudiante, $log->id_registro);
-
-        $intento = IntentoIngreso::latest('id_intento')->first();
-        $this->assertNotNull($intento);
-        $this->assertEquals(MotivoIntentoIngreso::EXAMEN_NO_CORRESPONDIENTE->value, $intento->motivo);
+        $this->assertNotEmpty($response->json('confirmacion_suplantacion'));
+        $this->assertSame($auditAntes, AuditLog::count());
+        $this->assertSame($intentosAntes, IntentoIngreso::count());
     }
 
     public function test_estudiante_de_otra_materia_por_qr_en_examen_ajeno_es_rechazado(): void

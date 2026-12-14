@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import api from "../services/api";
 import StudentCard from "../components/estudiantes/StudentCard";
+import FormularioDecision from "../components/FormularioDecision";
 import MotivoInhabilitacionModal from "../components/habilitaciones/MotivoInhabilitacionModal";
 import QrScanner from "../components/qr/QrScanner";
 import ModalAmbienteIncorrecto from "../components/habilitaciones/ModalAmbienteIncorrecto";
@@ -33,6 +34,8 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
   const [errorAlerta, setErrorAlerta] = useState(null);
   const [resultado, setResultado] = useState(null);
   const [mostrarModalMotivo, setMostrarModalMotivo] = useState(false);
+  const [confirmarSuplantacion, setConfirmarSuplantacion] = useState(false);
+  const [avisoSuplantacion, setAvisoSuplantacion] = useState(false);
   const [confirmandoIngreso, setConfirmandoIngreso] = useState(false);
   const [ingresoConfirmado, setIngresoConfirmado] = useState(false);
 
@@ -183,7 +186,7 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
     const codigo = responseData?.code || responseData?.error;
     console.error("Error en verificación:", err.response?.status, codigo);
 
-    if (responseData?.motivo_rechazo === "EXAMEN_SIN_HABILITADOS") {
+    if (responseData?.motivo_rechazo === "EXAMEN_SIN_HABILITADOS" && !responseData.confirmacion_suplantacion) {
       setResultado(null);
       setErrorAlerta(responseData.message || "Este examen aún no cuenta con estudiantes habilitados.");
       dispararAlertaRechazo();
@@ -202,6 +205,7 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
       setResultado((actual) => ({
         ...actual,
         estudiante: responseData.estudiante || actual?.estudiante || null,
+        confirmacionSuplantacion: responseData.confirmacion_suplantacion,
         habilitacion: {
           ...actual?.habilitacion,
           estado: "AULA_INCORRECTA",
@@ -229,6 +233,7 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
       setResultado({
         metodo,
         estudiante: responseData.estudiante ?? estudianteFallback,
+        confirmacionSuplantacion: responseData.confirmacion_suplantacion,
         habilitacion: {
           estado: "NO_ASOCIADO",
           mensaje,
@@ -284,6 +289,7 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
 
     setLoading(true);
     setErrorAlerta(null);
+    setAvisoSuplantacion(false);
     setResultado(null);
     setDobleIngreso(null);
     setIngresoRegistrado(false);
@@ -332,6 +338,7 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
 
     setLoading(true);
     setErrorAlerta(null);
+    setAvisoSuplantacion(false);
     setResultado(null);
     setDobleIngreso(null);
     setIngresoRegistrado(false);
@@ -371,6 +378,7 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
     setIdentificador("");
     setTokenQr("");
     setMostrarModalMotivo(false);
+    setConfirmarSuplantacion(false);
     setIngresoConfirmado(false);
     setDobleIngreso(null);
     setIngresoRegistrado(false);
@@ -459,6 +467,7 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
         setResultado((actual) => ({
           ...actual,
           estudiante: data.estudiante || actual?.estudiante,
+          confirmacionSuplantacion: data.confirmacion_suplantacion,
           habilitacion: {
             ...actual?.habilitacion,
             estado: "AULA_INCORRECTA",
@@ -654,6 +663,10 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
           </div>
         </div>
       </div>
+
+      {avisoSuplantacion && (
+        <div className="alert alert-success" role="status">Suplantación registrada en el historial disciplinario.</div>
+      )}
 
       {errorAlerta && (
         <div
@@ -883,6 +896,25 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
               examen={resultado.examen}
               onSiguiente={handleSiguienteEstudiante}
               onVerMotivo={() => setMostrarModalMotivo(true)}
+              onReportarSuplantacion={resultado.confirmacionSuplantacion
+                ? () => setConfirmarSuplantacion(true)
+                : undefined}
+            />
+          )}
+
+          {confirmarSuplantacion && resultado.confirmacionSuplantacion && (
+            <FormularioDecision
+              modal titulo="Confirmar suplantación de identidad"
+              detalle={`La decisión quedará en el historial disciplinario de ${resultado.estudiante.nombre} ${resultado.estudiante.apellido}. Confirma solo si verificaste que esta persona intentó hacerse pasar por otra.`}
+              campo="descripcion" etiqueta="Describe qué evidencia verificaste" limite={500}
+              ruta="/verificaciones/suplantacion"
+              datosAdicionales={{ confirmacion: resultado.confirmacionSuplantacion }}
+              textoGuardar="Confirmar suplantación"
+              onClose={() => setConfirmarSuplantacion(false)}
+              onSaved={() => {
+                handleSiguienteEstudiante();
+                setAvisoSuplantacion(true);
+              }}
             />
           )}
 
