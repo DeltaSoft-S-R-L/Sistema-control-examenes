@@ -11,9 +11,11 @@ use App\Models\EstudianteFoto;
 use App\Models\Examen;
 use App\Models\Facultad;
 use App\Models\Habilitacion;
+use App\Models\Ingreso;
 use App\Models\Rol;
 use App\Models\Usuario;
 use App\Utilities\PasswordHasher;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\Support\SQLiteSeguroTestCase;
@@ -63,6 +65,62 @@ class HabilitacionDocenteAlcanceTest extends SQLiteSeguroTestCase
             ->assertJsonPath('data.0.estudiante.id_estudiante', $estudianteVisible->id_estudiante)
             ->assertJsonPath('data.0.estudiante.foto.estado_validacion', 'APROBADA')
             ->assertJsonPath('data.0.asignacion_ambiente.ambiente.nombre', 'Aula 4');
+    }
+
+    public function test_asistencia_cambia_con_el_inicio_el_ingreso_y_la_expulsion(): void
+    {
+        $contexto = $this->crearContextoDocente();
+        $docente = $contexto['docente'];
+        Sanctum::actingAs($docente);
+        $examen = $this->crearExamen($contexto['asignatura']);
+        $examen->forceFill(['id_docente' => $docente->id_usuario])->save();
+        $ambiente = Ambiente::create([
+            'codigo' => 'AULA-ASIS', 'nombre' => 'Aula Asistencia',
+            'capacidad' => 30, 'estado' => 'DISPONIBLE',
+        ]);
+        $asignacion = AsignacionAmbiente::create([
+            'id_examen' => $examen->id_examen, 'id_ambiente' => $ambiente->id_ambiente,
+        ]);
+        $estudiante = $this->crearEstudiante($contexto['carrera'], '10004', 'Asistencia');
+        $habilitacion = $this->crearHabilitacion($estudiante, $examen, $asignacion);
+        $url = '/api/habilitaciones?id_examen='.$examen->id_examen;
+
+        $this->travelTo(Carbon::parse('2026-12-15 08:59:59', 'America/La_Paz'));
+        $this->getJson($url)->assertOk()
+            ->assertJsonPath('data.0.estado', 'HABILITADO')
+            ->assertJsonPath('data.0.estado_asistencia', null);
+
+        $this->travel(1)->second();
+        $this->getJson($url)->assertOk()
+            ->assertJsonPath('data.0.estado', 'HABILITADO')
+            ->assertJsonPath('data.0.estado_asistencia', 'AUSENTE');
+
+        $habilitacion->update(['estado' => 'NO_HABILITADO']);
+        $this->getJson($url)->assertOk()
+            ->assertJsonPath('data.0.estado', 'NO_HABILITADO')
+            ->assertJsonPath('data.0.estado_asistencia', null);
+        $habilitacion->update(['estado' => 'HABILITADO']);
+
+        $ingreso = Ingreso::create([
+            'id_examen' => $examen->id_examen,
+            'id_habilitacion' => $habilitacion->id_habilitacion,
+            'id_asignacion_ambiente' => $asignacion->id_asignacion_ambiente,
+            'id_usuario' => $docente->id_usuario,
+        ]);
+        $this->getJson($url)->assertOk()
+            ->assertJsonPath('data.0.estado', 'HABILITADO')
+            ->assertJsonPath('data.0.estado_asistencia', 'EN_SALA');
+
+        $this->postJson("/api/examenes/{$examen->id_examen}/expulsiones", [
+            'id_ingreso' => $ingreso->id_ingreso,
+            'motivo' => 'INTENTO_COPIA',
+        ])->assertCreated();
+        $this->getJson($url)->assertOk()
+            ->assertJsonPath('data.0.estado', 'EXPULSADO')
+            ->assertJsonPath('data.0.estado_asistencia', 'EXPULSADO');
+        $this->patchJson('/api/habilitaciones/'.$habilitacion->id_habilitacion, [
+            'estado' => 'NO_HABILITADO',
+        ])->assertConflict();
     }
 
     public function test_docente_no_puede_consultar_habilitaciones_de_materias_o_estudiantes_ajenos(): void
