@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
+import './Reportes.css';
 
 function textoCsv(value) {
   return `"${String(value ?? '').replaceAll('"', '""')}"`;
@@ -126,7 +127,7 @@ export default function ReporteDocentes() {
     URL.revokeObjectURL(url);
   };
 
-  return <div className="container-fluid py-4">
+  return <div className="container-fluid py-4 report-print-area">
     <div className="mb-4">
       <h2 className="fw-bold mb-1">Reporte de docentes por carrera</h2>
       <p className="text-muted mb-0">Consulta docentes, asignaturas asignadas y estado según los filtros académicos.</p>
@@ -167,7 +168,7 @@ export default function ReporteDocentes() {
       </div>
     </form>
 
-    {error && <div className="alert alert-danger" role="alert">{error}</div>}
+    {error && <div className="alert alert-danger report-error" role="alert">{error}</div>}
     {reporte && <section aria-live="polite">
       <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
         <div>
@@ -180,8 +181,8 @@ export default function ReporteDocentes() {
         </div>
       </div>
       <div className="card border-0 shadow-sm">
-        <div className="table-responsive">
-          <table className="table table-hover align-middle mb-0">
+        <div className="table-responsive report-table-wrapper">
+          <table className="table table-hover align-middle mb-0 report-table report-table--docentes">
             <thead className="table-light"><tr>
               <th>Nombre completo</th><th>Carrera</th><th>Asignaturas asignadas</th><th>Correo electrónico</th><th>Estado</th>
             </tr></thead>
@@ -199,7 +200,5 @@ export default function ReporteDocentes() {
         </div>
       </div>
     </section>}
-
-    <style>{'@media print { .reporte-docentes-filtros, .reporte-docentes-acciones, .sidebar, nav { display:none !important } .container-fluid { padding:0 !important } .card { box-shadow:none !important; border:1px solid #ddd !important } }'}</style>
   </div>;
 }

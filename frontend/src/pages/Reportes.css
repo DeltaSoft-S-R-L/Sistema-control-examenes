@@ -1,0 +1,188 @@
+.report-table-wrapper {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.report-table {
+  width: 100%;
+  min-width: 1100px;
+  table-layout: fixed;
+}
+
+.report-table th,
+.report-table td {
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.report-table th {
+  font-size: 0.875rem;
+}
+
+.report-table td {
+  min-width: 7rem;
+}
+
+.report-table--docentes {
+  min-width: 900px;
+}
+
+.report-table--ingresos th:nth-child(1) { width: 9%; }
+.report-table--ingresos th:nth-child(2) { width: 15%; }
+.report-table--ingresos th:nth-child(3) { width: 8%; }
+.report-table--ingresos th:nth-child(4) { width: 7%; }
+.report-table--ingresos th:nth-child(5) { width: 9%; }
+.report-table--ingresos th:nth-child(6) { width: 8%; }
+.report-table--ingresos th:nth-child(7) { width: 10%; }
+.report-table--ingresos th:nth-child(8) { width: 12%; }
+.report-table--ingresos th:nth-child(9) { width: 10%; }
+.report-table--ingresos th:nth-child(10) { width: 12%; }
+
+.report-table--incidencias th:nth-child(1) { width: 9%; }
+.report-table--incidencias th:nth-child(2) { width: 14%; }
+.report-table--incidencias th:nth-child(3) { width: 8%; }
+.report-table--incidencias th:nth-child(4) { width: 7%; }
+.report-table--incidencias th:nth-child(5) { width: 9%; }
+.report-table--incidencias th:nth-child(6) { width: 8%; }
+.report-table--incidencias th:nth-child(7) { width: 12%; }
+.report-table--incidencias th:nth-child(8) { width: 13%; }
+.report-table--incidencias th:nth-child(9) { width: 10%; }
+.report-table--incidencias th:nth-child(10) { width: 10%; }
+
+.report-table--excepciones th:nth-child(1) { width: 10%; }
+.report-table--excepciones th:nth-child(2) { width: 15%; }
+.report-table--excepciones th:nth-child(3) { width: 9%; }
+.report-table--excepciones th:nth-child(4) { width: 8%; }
+.report-table--excepciones th:nth-child(5) { width: 10%; }
+.report-table--excepciones th:nth-child(6) { width: 9%; }
+.report-table--excepciones th:nth-child(7) { width: 14%; }
+.report-table--excepciones th:nth-child(8) { width: 14%; }
+.report-table--excepciones th:nth-child(9) { width: 11%; }
+
+@media print {
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .report-print-area,
+  .report-print-area * {
+    visibility: visible !important;
+  }
+
+  .report-print-area {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #111 !important;
+    background: #fff !important;
+  }
+
+  .layout-sidebar,
+  .navbar,
+  .report-screen-only,
+  .report-actions,
+  .reporte-docentes-acciones,
+  .report-filters,
+  .reporte-docentes-filtros,
+  .report-error,
+  .report-pagination {
+    display: none !important;
+  }
+
+  .layout-main,
+  .layout-main > div,
+  .container-fluid,
+  .report-print-area section,
+  .report-print-area .card,
+  .report-table-wrapper {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+  }
+
+  .report-print-area h2,
+  .report-print-area h3 {
+    margin: 0 0 4mm !important;
+    font-size: 15pt !important;
+  }
+
+  .report-print-area .text-muted,
+  .report-print-area .text-success {
+    color: #333 !important;
+  }
+
+  .report-table,
+  .report-table--docentes {
+    display: table !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: fixed !important;
+    border-collapse: collapse !important;
+    font-size: 7.5pt !important;
+    line-height: 1.2 !important;
+  }
+
+  .report-table thead {
+    display: table-header-group !important;
+  }
+
+  .report-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-table th,
+  .report-table td {
+    min-width: 0 !important;
+    padding: 2mm 1.5mm !important;
+    border: 1px solid #aeb6bf !important;
+    color: #111 !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    overflow-wrap: anywhere !important;
+    word-break: normal !important;
+    vertical-align: top !important;
+  }
+
+  .report-table th {
+    font-weight: 700 !important;
+    background: #e9eef5 !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .report-table .badge {
+    color: #111 !important;
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    white-space: normal !important;
+  }
+}
