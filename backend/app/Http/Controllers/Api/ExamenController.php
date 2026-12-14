@@ -112,7 +112,7 @@ class ExamenController extends Controller
             ], 403);
         }
 
-        $resultado = DB::transaction(function () use ($data, $request) {
+        $resultado = DB::transaction(function () use ($data, $request, $estados) {
             $idAmbientes = [];
             if (!empty($data['id_ambientes']) && is_array($data['id_ambientes'])) {
                 $idAmbientes = array_values(array_unique(array_filter(array_map('intval', $data['id_ambientes']))));
@@ -176,6 +176,8 @@ class ExamenController extends Controller
                 "Creación de examen '{$examen->nombre}' (Fecha: {$examen->fecha->format('Y-m-d')}, Hora: {$examen->hora_inicio}, Duración: {$examen->duracion_minutos}m, Estado: {$examen->estado}, Foto requerida: ".(!empty($examen->requiere_foto) ? 'Sí' : 'No').", Ambiente: {$ambienteInfo})."
             );
 
+            $estados->actualizarEstados();
+
             return ['examen' => $examenCargado];
         });
 
@@ -187,7 +189,6 @@ class ExamenController extends Controller
         }
 
         $examen = $resultado['examen'];
-        $estados->actualizarEstados();
 
         return response()->json([
             'message' => 'Examen creado correctamente.',
@@ -262,7 +263,7 @@ class ExamenController extends Controller
             ], 403);
         }
 
-        $resultado = DB::transaction(function () use ($data, $id, $request, $disponibilidad) {
+        $resultado = DB::transaction(function () use ($data, $id, $request, $disponibilidad, $estados) {
             // La misma fila de examen se bloquea antes de asignar controladores,
             // de modo que un cambio de horario no compita con una asignación nueva.
             $examen = Examen::query()->whereKey($id)->lockForUpdate()->firstOrFail();
@@ -440,6 +441,8 @@ class ExamenController extends Controller
                 "Modificación de examen '{$examen->nombre}' (ID: {$examen->id_examen}). Cambios: [{$detalleCambios}]."
             );
 
+            $estados->actualizarEstados();
+
             return [
                 'examen' => $examen->load(['asignatura', 'asignacionesAmbiente.ambiente']),
             ];
@@ -450,7 +453,6 @@ class ExamenController extends Controller
         }
 
         $examen = $resultado['examen'];
-        $estados->actualizarEstados();
 
         return response()->json([
             'message' => 'Examen actualizado correctamente.',
@@ -493,18 +495,19 @@ class ExamenController extends Controller
         $idExamen = $examen->id_examen;
 
         // Baja lógica: las asignaciones e ingresos se conservan como historial.
-        $examen->delete();
-        $estados->actualizarEstados();
+        DB::transaction(function () use ($examen, $estados, $request, $idExamen, $nombreExamen, $estadoExamen) {
+            $examen->delete();
+            $estados->actualizarEstados();
 
-        // ── Registro de Auditoría: Eliminación exitosa ──
-        AuditoriaService::registrar(
-            $request->user()?->id_usuario,
-            'ELIMINACION',
-            'EXAMEN',
-            $idExamen,
-            'EXITO',
-            "Baja lógica exitosa del examen '{$nombreExamen}' (ID: {$idExamen}) que se encontraba en estado '{$estadoExamen}'. Se conservaron los registros históricos asociados."
-        );
+            AuditoriaService::registrar(
+                $request->user()?->id_usuario,
+                'ELIMINACION',
+                'EXAMEN',
+                $idExamen,
+                'EXITO',
+                "Baja lógica exitosa del examen '{$nombreExamen}' (ID: {$idExamen}) que se encontraba en estado '{$estadoExamen}'. Se conservaron los registros históricos asociados."
+            );
+        });
 
         return response()->json(['message' => 'Examen eliminado de la lista. Se conservaron los registros históricos asociados.']);
     }
