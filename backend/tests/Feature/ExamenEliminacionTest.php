@@ -89,6 +89,7 @@ class ExamenEliminacionTest extends TestCase
             'id_asignatura' => Asignatura::query()->value('id_asignatura'), 'nombre' => 'En curso',
             'fecha' => '2026-11-20', 'hora_inicio' => '10:00:00', 'duracion_minutos' => 60, 'estado' => 'EN_CURSO',
         ]);
+        $examen->forceFill(['id_docente' => $this->docente->id_usuario])->save();
 
         $this->actingAs($this->docente)->deleteJson("/api/examenes/{$examen->id_examen}")
             ->assertStatus(409);
@@ -102,6 +103,7 @@ class ExamenEliminacionTest extends TestCase
             'id_asignatura' => Asignatura::query()->value('id_asignatura'), 'nombre' => 'Programado',
             'fecha' => '2026-11-20', 'hora_inicio' => '11:00:00', 'duracion_minutos' => 60, 'estado' => 'PROGRAMADO',
         ]);
+        $examen->forceFill(['id_docente' => $this->docente->id_usuario])->save();
 
         $this->actingAs($this->docente)->deleteJson("/api/examenes/{$examen->id_examen}")->assertOk();
 
@@ -127,6 +129,7 @@ class ExamenEliminacionTest extends TestCase
             'id_asignatura' => $asignatura->id_asignatura, 'nombre' => 'Examen de prueba',
             'fecha' => '2026-11-20', 'hora_inicio' => '09:00:00', 'duracion_minutos' => 90, 'estado' => $estado,
         ]);
+        $examen->forceFill(['id_docente' => $this->docente->id_usuario])->save();
         $asignacion = AsignacionAmbiente::create(['id_examen' => $examen->id_examen, 'id_ambiente' => $ambiente->id_ambiente]);
         $habilitacion = Habilitacion::create([
             'id_estudiante' => $estudiante->id_estudiante, 'id_examen' => $examen->id_examen,

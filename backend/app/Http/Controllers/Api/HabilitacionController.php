@@ -30,6 +30,7 @@ class HabilitacionController extends Controller
         $idExamen = (int) $datos['id_examen'];
         $tieneMateriaDelExamen = DB::table('docente_asignatura as da')
             ->join('examen as ex', 'ex.id_asignatura', '=', 'da.id_asignatura')
+            ->whereColumn('ex.id_docente', 'da.id_usuario')
             ->where('da.id_usuario', $usuario->id_usuario)
             ->where('ex.id_examen', $idExamen)
             ->exists();
@@ -50,6 +51,7 @@ class HabilitacionController extends Controller
                     $subquery->selectRaw('1')
                         ->from('docente_asignatura as da')
                         ->join('examen as ex', 'ex.id_asignatura', '=', 'da.id_asignatura')
+                        ->whereColumn('ex.id_docente', 'da.id_usuario')
                         ->whereColumn('da.id_carrera', 'estudiante.id_carrera')
                         ->whereColumn('ex.id_examen', 'habilitacion.id_examen')
                         ->where('da.id_usuario', $usuario->id_usuario);
@@ -299,9 +301,13 @@ class HabilitacionController extends Controller
         return response()->json($habilitacion);
     }
 
-    public function destroy(string $id)
+    public function destroy(Request $request, string $id)
     {
-        Habilitacion::findOrFail($id)->delete();
+        $habilitacion = Habilitacion::findOrFail($id);
+        abort_unless($this->puedeGestionarEstudiante(
+            $request->user(), (int) $habilitacion->id_examen, (int) $habilitacion->id_estudiante
+        ), 403);
+        $habilitacion->delete();
         return response()->json(['message' => 'Habilitación eliminada.']);
     }
 
@@ -347,6 +353,7 @@ class HabilitacionController extends Controller
 
         return DB::table('docente_asignatura as da')
             ->join('examen as ex', 'ex.id_asignatura', '=', 'da.id_asignatura')
+            ->whereColumn('ex.id_docente', 'da.id_usuario')
             ->join('estudiante as e', 'e.id_carrera', '=', 'da.id_carrera')
             ->where('da.id_usuario', $usuario->id_usuario)
             ->where('ex.id_examen', $idExamen)
@@ -366,6 +373,11 @@ class HabilitacionController extends Controller
     ): \Illuminate\Http\JsonResponse
     {
         $usuario = $request->user();
+        if ($usuario?->rolCanonico() === 'DOCENTE'
+            && !$this->puedeGestionarEstudiante($usuario, (int) $examen, (int) $estudiante)) {
+            return response()->json(['message' => 'No tiene acceso a este examen o estudiante.'], 403);
+        }
+
         $esControlador = $usuario?->rolCanonico() === 'CONTROL_INGRESO';
         if ($esControlador && !$controladorAcceso->puedeAccederExamen((int) $usuario->id_usuario, (int) $examen)) {
             return response()->json(['message' => 'No tiene asignado este examen.'], 403);

@@ -84,6 +84,7 @@ class AsociarEstudianteExamenTest extends TestCase
             'duracion_minutos' => 90,
             'estado'           => 'programado',
         ]);
+        $this->examen1->forceFill(['id_docente' => $this->docenteUser->id_usuario])->save();
 
         $this->examen2 = Examen::create([
             'id_asignatura'    => $this->asignatura->id_asignatura,
@@ -93,6 +94,7 @@ class AsociarEstudianteExamenTest extends TestCase
             'duracion_minutos' => 90,
             'estado'           => 'programado',
         ]);
+        $this->examen2->forceFill(['id_docente' => $this->docenteUser->id_usuario])->save();
 
         // Estudiantes
         $this->estudiante1 = Estudiante::create([

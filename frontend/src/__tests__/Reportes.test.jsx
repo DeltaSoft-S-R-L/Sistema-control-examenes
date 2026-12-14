@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import api from '../services/api';
 import Reportes from '../pages/Reportes';
 
@@ -19,7 +20,7 @@ describe('reportes generales', () => {
     } });
 
     const user = userEvent.setup();
-    render(<Reportes />);
+    render(<MemoryRouter><Reportes /></MemoryRouter>);
     await user.selectOptions(await screen.findByLabelText('Examen'), '7');
     await user.click(screen.getByRole('button', { name: 'Generar reporte' }));
 

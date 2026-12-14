@@ -17,6 +17,7 @@ use App\Rules\NormaExamenNoDuplicada;
 use App\Utilities\PasswordHasher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class NormaExamenApiTest extends TestCase
@@ -123,6 +124,13 @@ class NormaExamenApiTest extends TestCase
             'descripcion' => 'Introduccion a la programacion',
         ]);
 
+        $asignatura->carreras()->attach($carrera->id_carrera);
+        DB::table('docente_asignatura')->insert([
+            'id_usuario' => $this->docenteUser->id_usuario,
+            'id_carrera' => $carrera->id_carrera,
+            'id_asignatura' => $asignatura->id_asignatura,
+        ]);
+
         $this->examen1 = Examen::create([
             'id_asignatura' => $asignatura->id_asignatura,
             'nombre' => 'Primer Parcial Programacion I',
@@ -131,6 +139,7 @@ class NormaExamenApiTest extends TestCase
             'duracion_minutos' => 90,
             'estado' => 'PROGRAMADO',
         ]);
+        $this->examen1->forceFill(['id_docente' => $this->docenteUser->id_usuario])->save();
 
         $this->examen2 = Examen::create([
             'id_asignatura' => $asignatura->id_asignatura,
@@ -140,6 +149,7 @@ class NormaExamenApiTest extends TestCase
             'duracion_minutos' => 90,
             'estado' => 'PROGRAMADO',
         ]);
+        $this->examen2->forceFill(['id_docente' => $this->docenteUser->id_usuario])->save();
 
         $this->estudiante1 = Estudiante::create([
             'ci' => '1234567',

@@ -118,6 +118,7 @@ class Ing01Ing02RegistroIngresoTest extends TestCase
             'duracion_minutos' => 90,
             'estado'           => 'PROGRAMADO',
         ]);
+        $this->examen->forceFill(['id_docente' => $this->docenteUser->id_usuario])->save();
 
         // 5. Ambiente y Asignación
         $this->ambiente = Ambiente::create([

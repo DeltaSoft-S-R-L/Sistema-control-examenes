@@ -140,6 +140,7 @@ class AmbienteEstadoAutomaticoTest extends SQLiteSeguroTestCase
         $ambienteDisponible = $this->crearAmbiente();
         $examenA = $this->crearExamen($ambienteDisponible, '09:00:00', 120);
         $examenB = $this->crearExamen($ambienteDisponible, '12:00:00', 60);
+        $examenB->forceFill(['id_docente' => $this->docente->id_usuario])->save();
 
         $this->actingAs($this->docente)
             ->patchJson('/api/examenes/'.$examenB->id_examen, ['hora_inicio' => '10:00'])

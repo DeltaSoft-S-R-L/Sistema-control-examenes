@@ -66,6 +66,7 @@ class DocenteControlIncidenciasTest extends SQLiteSeguroTestCase
             'duracion_minutos' => 90,
             'estado' => 'PROGRAMADO',
         ]);
+        $examen->forceFill(['id_docente' => $docente->id_usuario])->save();
         $estudianteAsignado = Estudiante::create([
             'ci' => "CI{$sufijo}1",
             'nombre' => 'Ana',

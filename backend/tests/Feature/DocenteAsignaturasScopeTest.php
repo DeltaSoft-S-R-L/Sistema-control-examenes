@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Asignatura;
 use App\Models\Carrera;
 use App\Models\Examen;
+use App\Models\Estudiante;
 use App\Models\Facultad;
 use App\Models\Rol;
 use App\Models\Usuario;
@@ -73,6 +74,94 @@ class DocenteAsignaturasScopeTest extends TestCase
             ->getJson('/api/asignaturas')
             ->assertOk()
             ->assertJsonCount(2);
+
+        $segunda = Asignatura::create(['codigo' => 'INF-303', 'nombre' => 'Programación']);
+        $segunda->carreras()->attach($carrera->id_carrera);
+        DB::table('docente_asignatura')->insert([
+            'id_usuario' => $docente->id_usuario,
+            'id_carrera' => $carrera->id_carrera,
+            'id_asignatura' => $segunda->id_asignatura,
+        ]);
+        $this->actingAs($docente)->getJson('/api/docente/mis-materias')
+            ->assertOk()->assertJsonCount(2, 'materias')
+            ->assertJsonPath('materias.0.nombre', $propia->nombre);
+
+        foreach ([$propia, $segunda, $ajena] as $index => $materia) {
+            $examen = Examen::create([
+                'id_asignatura' => $materia->id_asignatura,
+                'nombre' => $materia->nombre,
+                'fecha' => '2026-12-21',
+                'hora_inicio' => '08:00',
+                'duracion_minutos' => 90,
+                'estado' => 'PROGRAMADO',
+            ]);
+            $examen->forceFill(['id_docente' => $docente->id_usuario])->save();
+            $estudiante = Estudiante::create([
+                'ci' => (string) (1234000 + $index),
+                'codigo_universitario' => (string) (20260000 + $index),
+                'nombre' => 'Estudiante',
+                'apellido' => $materia->nombre,
+                'correo' => "estudiante{$index}@example.test",
+                'id_carrera' => $carrera->id_carrera,
+                'estado' => 'ACTIVO',
+            ]);
+            $estudiante->asignaturas()->attach($materia->id_asignatura);
+            $filtro = 'id_asignatura=' . $materia->id_asignatura;
+            $total = $materia->is($ajena) ? 0 : 1;
+
+            $resultadosExamenes = $this->getJson("/api/examenes?{$filtro}")->assertOk()
+                ->assertJsonPath('total', $total)->assertJsonCount($total, 'data');
+            $resultadosEstudiantes = $this->getJson("/api/estudiantes?{$filtro}")->assertOk()
+                ->assertJsonPath('total', $total)->assertJsonCount($total, 'data');
+
+            if ($total === 1) {
+                $resultadosExamenes->assertJsonPath('data.0.id_examen', $examen->id_examen);
+                $resultadosEstudiantes->assertJsonPath('data.0.id_estudiante', $estudiante->id_estudiante);
+            }
+
+            $this->getJson("/api/reportes/examenes?{$filtro}")->assertOk()->assertJsonCount($total);
+            $this->getJson("/api/reportes/general?categoria=examenes&{$filtro}")->assertOk()
+                ->assertJsonPath('resumen.total_registros', $total);
+        }
+
+        $this->getJson('/api/examenes')
+            ->assertOk()->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.id_asignatura', $propia->id_asignatura);
+
+        $sinMaterias = $docente->replicate()->fill([
+            'correo' => 'docente.sin.materias@example.test',
+            'username' => 'docente_sin_materias',
+        ]);
+        $sinMaterias->save();
+        $this->actingAs($sinMaterias)->getJson('/api/examenes')
+            ->assertOk()->assertJsonPath('total', 0);
+
+        DB::table('docente_asignatura')->insert([
+            'id_usuario' => $sinMaterias->id_usuario,
+            'id_carrera' => $carrera->id_carrera,
+            'id_asignatura' => $propia->id_asignatura,
+        ]);
+        $propio = Examen::where('id_asignatura', $propia->id_asignatura)->firstOrFail();
+        $otro = $propio->replicate();
+        $otro->forceFill([
+            'nombre' => 'Examen de otro docente de la misma materia',
+            'id_docente' => $sinMaterias->id_usuario,
+        ])->save();
+        $legado = $propio->replicate();
+        $legado->forceFill(['nombre' => 'Examen sin titular', 'id_docente' => null])->save();
+
+        foreach ([[$docente, $propio, $otro], [$sinMaterias, $otro, $propio]] as [$usuario, $permitido, $ajeno]) {
+            $this->actingAs($usuario)->getJson("/api/examenes?id_asignatura={$propia->id_asignatura}")
+                ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id_examen', $permitido->id_examen);
+            $this->getJson("/api/examenes/{$permitido->id_examen}")->assertOk();
+            $this->getJson("/api/examenes/{$ajeno->id_examen}")->assertForbidden();
+            $this->patchJson("/api/examenes/{$ajeno->id_examen}", ['nombre' => 'Cambio ajeno'])->assertForbidden();
+            $this->deleteJson("/api/examenes/{$ajeno->id_examen}")->assertForbidden();
+            $this->getJson("/api/examenes/{$ajeno->id_examen}/normas")->assertForbidden();
+            $this->getJson("/api/examenes/{$ajeno->id_examen}/auditoria")->assertForbidden();
+            $this->getJson("/api/reportes/examenes/{$ajeno->id_examen}/asistencia")->assertForbidden();
+            $this->getJson("/api/examenes/{$legado->id_examen}")->assertForbidden();
+        }
     }
 
     public function test_examenes_soporta_per_page_personalizado_hasta_100(): void
@@ -114,7 +203,7 @@ class DocenteAsignaturasScopeTest extends TestCase
         ]);
 
         for ($i = 1; $i <= 25; $i++) {
-            Examen::create([
+            $examen = Examen::create([
                 'id_asignatura' => $asignatura->id_asignatura,
                 'nombre' => "Examen {$i}",
                 'fecha' => '2026-12-01',
@@ -122,6 +211,7 @@ class DocenteAsignaturasScopeTest extends TestCase
                 'duracion_minutos' => 90,
                 'estado' => 'PROGRAMADO',
             ]);
+            $examen->forceFill(['id_docente' => $docente->id_usuario])->save();
         }
 
         $this->actingAs($docente)

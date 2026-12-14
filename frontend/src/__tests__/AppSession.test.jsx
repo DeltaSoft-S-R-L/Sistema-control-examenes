@@ -109,22 +109,23 @@ describe('sesión y rutas protegidas', () => {
     expect(mockGet).not.toHaveBeenCalledWith('/me');
   });
 
-  it('redirige al docente del directorio de estudiantes a la vista unificada', async () => {
+  it('abre el directorio docente por materia y conserva el acceso a habilitaciones', async () => {
     localStorage.setItem('token', 'token-de-prueba');
     localStorage.setItem('usuario', JSON.stringify({ nombre: 'Docente', rol: ROLES.DOCENTE }));
     window.history.replaceState({}, '', '/estudiantes');
-    mockGet.mockImplementation((path) => (
-      path === '/me'
-        ? Promise.resolve({ data: { id: 8, nombre: 'Docente', rol: ROLES.DOCENTE } })
-        : Promise.resolve({ data: [] })
-    ));
+    mockGet.mockImplementation(async (path) => {
+      if (path === '/me') return { data: { id: 8, nombre: 'Docente', rol: ROLES.DOCENTE } };
+      if (path === '/docente/mis-materias') return { data: { materias: [{ id_asignatura: 12, asignatura: 'Álgebra' }] } };
+      return { data: [] };
+    });
 
     render(<App />);
 
-    expect(await screen.findByText('Consulte y gestione la habilitación de sus estudiantes por examen.')).toBeInTheDocument();
-    await waitFor(() => expect(window.location.pathname).toBe('/habilitaciones'));
-    expect(screen.getAllByRole('link', { name: 'Estudiantes' })[0]).toHaveAttribute('href', '/habilitaciones');
-    expect(mockGet.mock.calls.some(([path]) => path === '/estudiantes')).toBe(false);
+    await waitFor(() => expect(screen.getByLabelText('Filtrar por materia')).toHaveValue('12'));
+    expect(window.location.pathname).toBe('/estudiantes');
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Habilitaciones' })).toHaveAttribute('href', '/habilitaciones?id_asignatura=12'));
+    expect(screen.getAllByRole('link', { name: 'Estudiantes' })[0]).toHaveAttribute('href', '/estudiantes?id_asignatura=12');
+    await waitFor(() => expect(mockGet).toHaveBeenCalledWith('/estudiantes', { params: { page: 1, id_asignatura: '12' } }));
   });
 
   it('redirige al panel si un administrador abre directamente una ruta de exámenes', async () => {

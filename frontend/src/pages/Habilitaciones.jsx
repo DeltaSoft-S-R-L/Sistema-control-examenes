@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../services/api';
+import { useSearchParams } from 'react-router-dom';
 import FormularioDecision from '../components/FormularioDecision';
 import { ROLES, tieneRol } from '../utils/auth';
 import MotivoInhabilitacionModal from '../components/habilitaciones/MotivoInhabilitacionModal';
@@ -43,14 +44,19 @@ export default function Habilitaciones() {
   const [cargandoMaterias, setCargandoMaterias] = useState(false);
   const [mostrarImportar, setMostrarImportar] = useState(false);
   const esDocente = tieneRol(ROLES.DOCENTE);
+  const [paramsUrl] = useSearchParams();
+  const materiaEnlace = esDocente ? paramsUrl.get('id_asignatura') : null;
 
   const cerrarMotivoInhabilitacion = useCallback(() => setEstudianteMotivo(null), []);
 
-  const cargarExamenes = async () => {
+  const cargarExamenes = async (signal) => {
     try {
-      const respuesta = await api.get('/examenes', { params: { per_page: 100 } });
-      setExamenes(obtenerDatos(respuesta));
+      const params = { per_page: 100 };
+      if (materiaEnlace) params.id_asignatura = materiaEnlace;
+      const respuesta = await api.get('/examenes', { params, signal });
+      if (!signal.aborted) setExamenes(obtenerDatos(respuesta));
     } catch (error) {
+      if (signal.aborted) return;
       console.error('Error al obtener exámenes:', error);
       setMensaje({ tipo: 'danger', texto: 'No se pudieron cargar los exámenes.' });
     }
@@ -89,8 +95,12 @@ export default function Habilitaciones() {
   };
 
   useEffect(() => {
-    cargarExamenes();
-  }, []);
+    const controller = new AbortController();
+    setIdExamen('');
+    setExamenes([]);
+    cargarExamenes(controller.signal);
+    return () => controller.abort();
+  }, [materiaEnlace]);
 
   useEffect(() => {
     let vigente = true;

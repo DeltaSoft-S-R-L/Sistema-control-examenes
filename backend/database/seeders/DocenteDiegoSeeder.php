@@ -142,19 +142,21 @@ class DocenteDiegoSeeder extends Seeder
         ];
 
         // 5. Crear Examen para la materia del docente Diego
-        $examen = Examen::updateOrCreate(
+        $examen = Examen::firstOrNew(
             [
                 'id_asignatura' => $idAsignatura,
                 'nombre'        => 'Primer Parcial - Introducción a la Programación (Docente Diego)',
-            ],
-            [
-                'fecha'            => now()->addDays(2)->format('Y-m-d'),
-                'hora_inicio'      => '08:30:00',
-                'duracion_minutos' => 90,
-                'descripcion'      => 'Examen parcial oficial asignado a la materia del docente Diego Revollo.',
-                'estado'           => 'PROGRAMADO',
             ]
         );
+        $examen->fill([
+            'fecha'            => now()->addDays(2)->format('Y-m-d'),
+            'hora_inicio'      => '08:30:00',
+            'duracion_minutos' => 90,
+            'descripcion'      => 'Examen parcial oficial asignado a la materia del docente Diego Revollo.',
+            'estado'           => 'PROGRAMADO',
+        ]);
+        $examen->id_docente = $docente->id_usuario;
+        $examen->save();
 
         // 6. Asignar ambientes al examen (Laboratorio 101 y Laboratorio 102)
         $amb101 = Ambiente::where('codigo', 'A101')->first();

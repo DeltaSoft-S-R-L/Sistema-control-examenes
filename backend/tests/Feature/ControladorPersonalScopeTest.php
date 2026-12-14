@@ -138,6 +138,7 @@ class ControladorPersonalScopeTest extends SQLiteSeguroTestCase
             'duracion_minutos' => 90,
             'estado' => 'PROGRAMADO',
         ]);
+        $examen->forceFill(['id_docente' => $docente->id_usuario])->save();
         $examenAjeno = Examen::create([
             'id_asignatura' => $asignaturaAjena->id_asignatura,
             'nombre' => 'Examen ajeno',
@@ -146,6 +147,7 @@ class ControladorPersonalScopeTest extends SQLiteSeguroTestCase
             'duracion_minutos' => 90,
             'estado' => 'PROGRAMADO',
         ]);
+        $examenAjeno->forceFill(['id_docente' => $docenteAjeno->id_usuario])->save();
         $ambiente = Ambiente::create(['codigo' => 'OWN-A1', 'nombre' => 'Aula ownership', 'capacidad' => 25, 'estado' => 'DISPONIBLE']);
         $asignacion = AsignacionAmbiente::create(['id_examen' => $examen->id_examen, 'id_ambiente' => $ambiente->id_ambiente]);
 

@@ -75,6 +75,7 @@ class ExamenControladorTest extends TestCase
             'duracion_minutos' => 90,
             'estado' => 'PROGRAMADO',
         ]);
+        $this->examen->forceFill(['id_docente' => $this->docente->id_usuario])->save();
         $ambiente = Ambiente::create([
             'codigo' => 'T05-A1',
             'nombre' => 'Aula de prueba 1',
@@ -499,7 +500,7 @@ class ExamenControladorTest extends TestCase
         ?int $idAsignatura = null
     ): Examen
     {
-        return Examen::create([
+        $examen = Examen::create([
             'id_asignatura' => $idAsignatura ?? $this->examen->id_asignatura,
             'nombre' => $nombre,
             'fecha' => $this->examen->fecha->format('Y-m-d'),
@@ -507,5 +508,9 @@ class ExamenControladorTest extends TestCase
             'duracion_minutos' => $duracion,
             'estado' => 'PROGRAMADO',
         ]);
+        $docente = $idAsignatura === null ? $this->docente : $this->docenteAjeno;
+        $examen->forceFill(['id_docente' => $docente->id_usuario])->save();
+
+        return $examen;
     }
 }

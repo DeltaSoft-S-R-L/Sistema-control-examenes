@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
+import { ROLES, tieneRol } from '../utils/auth';
 
 const categorias = [
   ['examenes', 'Exámenes'],
@@ -74,6 +76,8 @@ function claveFila(row, index) {
 }
 
 export default function Reportes() {
+  const [paramsUrl] = useSearchParams();
+  const idMateria = tieneRol(ROLES.DOCENTE) ? paramsUrl.get('id_asignatura') : null;
   const [examenes, setExamenes] = useState([]);
   const [filtros, setFiltros] = useState({ categoria: 'asistencia', id_examen: '', fecha_desde: '', fecha_hasta: '', buscar_estudiante: '', tipo: '', tipo_ingreso: '' });
   const [reporte, setReporte] = useState(null);
@@ -84,11 +88,18 @@ export default function Reportes() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api.get('/reportes/examenes')
-      .then(({ data }) => setExamenes(Array.isArray(data) ? data : []))
-      .catch(() => setError('No se pudieron cargar los exámenes disponibles.'))
-      .finally(() => setCargandoLista(false));
-  }, []);
+    let vigente = true;
+    setCargandoLista(true);
+    setExamenes([]);
+    setFiltros((actuales) => ({ ...actuales, id_examen: '' }));
+    setReporte(null);
+    setSeguimiento(false);
+    api.get('/reportes/examenes', idMateria ? { params: { id_asignatura: idMateria } } : undefined)
+      .then(({ data }) => { if (vigente) setExamenes(Array.isArray(data) ? data : []); })
+      .catch(() => { if (vigente) setError('No se pudieron cargar los exámenes disponibles.'); })
+      .finally(() => { if (vigente) setCargandoLista(false); });
+    return () => { vigente = false; };
+  }, [idMateria]);
 
   const consultar = async (params) => {
     setCargando(true);
@@ -125,6 +136,7 @@ export default function Reportes() {
   const cargarReporte = async (event) => {
     event.preventDefault();
     const params = { categoria: filtros.categoria, per_page: 100, page: 1 };
+    if (idMateria) params.id_asignatura = idMateria;
     for (const campo of ['id_examen', 'fecha_desde', 'fecha_hasta', 'buscar_estudiante', 'tipo', 'tipo_ingreso']) {
       if (filtros[campo]) params[campo] = filtros[campo].trim?.() || filtros[campo];
     }

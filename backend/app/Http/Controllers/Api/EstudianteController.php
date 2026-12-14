@@ -69,6 +69,7 @@ private function esAdministrador(Request $request): bool
     }
 
 
+    $idAsignatura = null;
     // Filtrar estudiantes por una materia específica.
     if ($request->filled('id_asignatura')) {
         $datosFiltro = $request->validate([
@@ -138,6 +139,7 @@ $estudiantes = $query->orderBy('apellido')->paginate(20);
 if ($rol === 'DOCENTE') {
     $asignaciones = DB::table('docente_asignatura')
         ->where('id_usuario', $usuario->id_usuario)
+        ->when($idAsignatura !== null, fn ($query) => $query->where('id_asignatura', $idAsignatura))
         ->get(['id_carrera', 'id_asignatura']);
 
     $materiasPorCarrera = $asignaciones
@@ -383,6 +385,7 @@ if ($rol === 'DOCENTE') {
                                 'da.id_asignatura',
                                 'examen.id_asignatura'
                             )
+                            ->whereColumn('da.id_usuario', 'examen.id_docente')
                             ->where(
                                 'da.id_usuario',
                                 $usuario->id_usuario

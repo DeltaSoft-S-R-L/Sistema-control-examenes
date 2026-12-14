@@ -34,10 +34,12 @@ public function misMaterias(Request $request)
         ->select(
             'a.id_asignatura',
             'a.codigo',
+            'a.nombre',
             'a.nombre as asignatura'
         )
         ->distinct()
         ->orderBy('a.nombre')
+        ->orderBy('a.id_asignatura')
         ->get();
 
     return response()->json([
