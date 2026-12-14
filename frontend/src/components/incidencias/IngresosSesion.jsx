@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import ModalExpulsionEstudiante from './ModalExpulsionEstudiante';
+import './IngresosSesion.css';
 
 const etiquetasMotivo = {
   INTENTO_COPIA: 'Intento de copia o fraude académico',
@@ -31,7 +32,7 @@ export default function IngresosSesion({ ingresos = [], examenSeleccionado, onEx
 
   return (
     <>
-      <section className="card shadow-sm mt-4" aria-labelledby="ingresos-sesion-title">
+      <section className="card shadow-sm mt-4 access-history-section" aria-labelledby="ingresos-sesion-title">
         <div className="card-header bg-white">
           <h2 id="ingresos-sesion-title" className="h5 mb-0">Historial de Accesos a la Sesión</h2>
         </div>
@@ -41,8 +42,8 @@ export default function IngresosSesion({ ingresos = [], examenSeleccionado, onEx
           ) : filasVisibles.length === 0 ? (
             <p className="text-muted mb-0">Aún no hay ingresos registrados para este examen.</p>
           ) : (
-            <div className="table-responsive">
-              <table className="table table-striped align-middle mb-0">
+            <div className="table-responsive access-history-table-wrapper">
+              <table className="table table-striped align-middle mb-0 access-history-table">
                 <thead>
                   <tr>
                     <th>Estudiante</th>
