@@ -196,6 +196,7 @@ class DatosPruebaSeeder extends Seeder
             $assignmentIds = [];
             foreach ($subjectIds as $index => $subjectId) {
                 $isActive = $index < 2;
+                $teacherId = $userIds[$index % 2 === 0 ? 'demo_docente1' : 'demo_docente2'];
                 $startsAt = $isActive
                     ? $now->copy()->subMinutes(30)
                     : $now->copy()->addDays($index - 1)->setTime(9, 0, 0);
@@ -208,6 +209,7 @@ class DatosPruebaSeeder extends Seeder
                         'nombre' => sprintf('Examen de prueba %02d', $index + 1),
                     ],
                     [
+                        'id_docente' => $teacherId,
                         'fecha' => $startsAt->toDateString(),
                         'hora_inicio' => $startsAt->format('H:i:s'),
                         'duracion_minutos' => 180,
