@@ -17,6 +17,7 @@ use App\Models\Rol;
 use App\Models\Usuario;
 use App\Utilities\PasswordHasher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class NormasIntegracionTest extends TestCase
@@ -103,6 +104,13 @@ class NormasIntegracionTest extends TestCase
         ]);
         $asignatura = Asignatura::create(['codigo' => 'SIS-101', 'nombre' => 'Programacion I']);
 
+        $asignatura->carreras()->attach($carrera->id_carrera);
+        DB::table('docente_asignatura')->insert([
+            'id_usuario' => $this->userDocente->id_usuario,
+            'id_carrera' => $carrera->id_carrera,
+            'id_asignatura' => $asignatura->id_asignatura,
+        ]);
+
         $this->examen = Examen::create([
             'id_asignatura'    => $asignatura->id_asignatura,
             'nombre'           => 'Examen Final de Sistemas',
@@ -111,6 +119,7 @@ class NormasIntegracionTest extends TestCase
             'duracion_minutos' => 90,
             'estado'           => 'PROGRAMADO',
         ]);
+        $this->examen->forceFill(['id_docente' => $this->userDocente->id_usuario])->save();
 
         $this->estudiante = Estudiante::create([
             'ci'                   => '7654321',

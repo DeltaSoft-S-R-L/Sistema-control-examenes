@@ -27,18 +27,20 @@ class ExamenFotoRequeridaTest extends SQLiteSeguroTestCase
             'duracion_minutos' => 90,
             'estado' => 'PROGRAMADO',
             'requiere_foto' => true,
+            'id_docente' => null,
         ])
             ->assertCreated()
             ->assertJsonPath('examen.requiere_foto', true);
 
         $idExamen = $creado->json('examen.id_examen');
 
-        $this->putJson('/api/examenes/'.$idExamen, ['requiere_foto' => false])
+        $this->putJson('/api/examenes/'.$idExamen, ['requiere_foto' => false, 'id_docente' => null])
             ->assertOk()
             ->assertJsonPath('examen.requiere_foto', false);
 
         $this->assertDatabaseHas('examen', [
             'id_examen' => $idExamen,
+            'id_docente' => $contexto['docente']->id_usuario,
             'requiere_foto' => false,
         ]);
     }

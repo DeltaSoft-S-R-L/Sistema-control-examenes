@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -34,6 +35,22 @@ class Examen extends Model
     protected $attributes = [
         'requiere_foto' => false,
     ];
+
+    public function scopeDeDocente(Builder $query, Usuario $docente): Builder
+    {
+        return $query->where('examen.id_docente', $docente->id_usuario)
+            ->whereExists(function ($materias) use ($docente) {
+                $materias->selectRaw('1')->from('docente_asignatura')
+                    ->where('id_usuario', $docente->id_usuario)
+                    ->whereColumn('id_asignatura', 'examen.id_asignatura');
+            });
+    }
+
+    public function accesiblePara(?Usuario $usuario): bool
+    {
+        return $usuario?->rolCanonico() !== 'DOCENTE'
+            || self::withTrashed()->deDocente($usuario)->whereKey($this->getKey())->exists();
+    }
 
     public function asignatura()
     {

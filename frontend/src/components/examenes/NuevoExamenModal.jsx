@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
 
-export default function NuevoExamenModal({ isOpen, onClose, onSuccess }) {
+export default function NuevoExamenModal({ isOpen, onClose, onSuccess, idAsignaturaInicial = '' }) {
   const [formData, setFormData] = useState({
     id_asignatura: '',
     nombre: '',
@@ -23,9 +23,10 @@ export default function NuevoExamenModal({ isOpen, onClose, onSuccess }) {
   useEffect(() => {
     if (isOpen) {
       setError(null);
+      setFormData((actual) => ({ ...actual, id_asignatura: idAsignaturaInicial }));
       cargarCatalogos();
     }
-  }, [isOpen]);
+  }, [isOpen, idAsignaturaInicial]);
 
   const cargarCatalogos = async () => {
     try {
@@ -142,8 +143,9 @@ export default function NuevoExamenModal({ isOpen, onClose, onSuccess }) {
                 </div>
 
                 <div className="col-12 col-md-4">
-                  <label className="form-label fw-semibold">Asignatura *</label>
+                  <label htmlFor="nuevo-examen-asignatura" className="form-label fw-semibold">Asignatura *</label>
                   <select
+                    id="nuevo-examen-asignatura"
                     name="id_asignatura"
                     className="form-select"
                     value={formData.id_asignatura}

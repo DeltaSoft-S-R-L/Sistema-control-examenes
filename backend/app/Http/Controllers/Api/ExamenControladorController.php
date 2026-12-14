@@ -380,10 +380,7 @@ class ExamenControladorController extends Controller
             return $examen;
         }
 
-        $asignado = DB::table('docente_asignatura')
-            ->where('id_usuario', $request->user()->id_usuario)
-            ->where('id_asignatura', $examen->id_asignatura)
-            ->exists();
+        $asignado = $examen->accesiblePara($request->user());
 
         if (!$asignado) {
             return response()->json(['message' => 'No tiene permisos para gestionar controladores de este examen.'], 403);

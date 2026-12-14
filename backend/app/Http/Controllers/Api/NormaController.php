@@ -28,6 +28,8 @@ class NormaController extends Controller
             ], 404);
         }
 
+        abort_unless($examen->accesiblePara($request->user()), 403);
+
         if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO'
             && !$controladorAcceso->puedeAccederExamen((int) $request->user()->id_usuario, (int) $examen->id_examen)) {
             return response()->json(['message' => 'No tiene permisos para consultar las normas de este examen.'], 403);
@@ -82,6 +84,8 @@ class NormaController extends Controller
                 'message' => 'Examen no encontrado.',
             ], 404);
         }
+
+        abort_unless($examen->accesiblePara($request->user()), 403);
 
         $data = $request->validated();
         $tipo = strtoupper(trim((string) $data['tipo']));
@@ -153,6 +157,8 @@ class NormaController extends Controller
                 'message' => 'Examen no encontrado.',
             ], 404);
         }
+
+        abort_unless($examen->accesiblePara($request->user()), 403);
 
         $tipoFiltro = strtoupper(trim((string) ($request->query('tipo') ?? $request->input('tipo') ?? '')));
 

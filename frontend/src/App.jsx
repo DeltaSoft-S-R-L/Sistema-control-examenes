@@ -17,7 +17,7 @@ import Usuarios from "./pages/Usuarios";
 import Habilitaciones from "./pages/Habilitaciones";
 import { RutaControlIngreso } from "./pages/ControlIngreso";
 import VerificacionMovil from "./pages/VerificacionMovil";
-import Incidencias from "./pages/Incidencias";
+import { RutaIncidencias } from "./pages/Incidencias";
 import Reportes from "./pages/Reportes";
 import ReporteDocentes from "./pages/ReporteDocentes";
 import Controladores from "./pages/Controladores";
@@ -98,13 +98,13 @@ function RutasConSesion() {
               <Route path="/" element={<Dashboard />} />
             </Route>
 
-            {/* Estudiantes: directorio de administración y vista docente unificada */}
+            {/* Directorio de estudiantes y gestión de personal */}
             <Route
               element={
                 <ProtectedRoute rolesPermitidos={[ROLES.ADMINISTRADOR, ROLES.DOCENTE]} />
               }
             >
-              <Route path="/estudiantes" element={<PaginaEstudiantes />} />
+              <Route path="/estudiantes" element={<Estudiantes />} />
               <Route path="/controladores" element={<Controladores />} />
             </Route>
 
@@ -144,7 +144,7 @@ function RutasConSesion() {
 
               <Route
                 path="/incidencias"
-                element={<Incidencias />}
+                  element={<RutaIncidencias />}
               />
             </Route>
 
@@ -168,12 +168,6 @@ function RutasConSesion() {
         <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
-}
-
-function PaginaEstudiantes() {
-  return getUsuario()?.rol === ROLES.ADMINISTRADOR
-    ? <Estudiantes />
-    : <Navigate to="/habilitaciones" replace />;
 }
 
 export default function App() {

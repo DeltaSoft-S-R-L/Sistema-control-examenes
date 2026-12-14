@@ -169,6 +169,7 @@ class Inc01ExpulsionEstudianteTest extends TestCase
             'id_carrera' => $this->estudiante->id_carrera,
             'id_asignatura' => $siguiente->id_asignatura,
         ]);
+        $siguiente->forceFill(['id_docente' => $docente->id_usuario])->save();
         DB::table('docente_asignatura')->insert([
             'id_usuario' => $docente->id_usuario,
             'id_carrera' => $this->estudiante->id_carrera,

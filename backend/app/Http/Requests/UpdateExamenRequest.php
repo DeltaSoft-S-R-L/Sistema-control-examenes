@@ -11,7 +11,8 @@ class UpdateExamenRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        $examen = Examen::findOrFail($this->route('examene'));
+        return $examen->accesiblePara($this->user());
     }
 
     public function rules(): array

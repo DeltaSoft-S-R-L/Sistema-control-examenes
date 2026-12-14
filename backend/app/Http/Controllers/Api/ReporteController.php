@@ -33,6 +33,9 @@ class ReporteController extends Controller
         $categoria = $filters['categoria'];
         $perPage = (int) ($filters['per_page'] ?? 100);
         $usuario = $request->user();
+        if ($usuario?->rolCanonico() === 'DOCENTE') {
+            $filters += $request->validate(['id_asignatura' => ['nullable', 'integer', 'min:1']]);
+        }
         $idControlador = $usuario?->rolCanonico() === 'CONTROL_INGRESO' ? (int) $usuario->id_usuario : null;
         $acceso = app(ControladorAccesoService::class);
         $idExamen = $filters['id_examen'] ?? null;
@@ -142,10 +145,11 @@ class ReporteController extends Controller
         $query = Examen::withTrashed()->with('asignatura')->orderByDesc('fecha')->orderBy('hora_inicio');
 
         if ($usuario?->rolCanonico() === 'DOCENTE') {
-            $query->whereIn('id_asignatura', function ($sub) use ($usuario) {
-                $sub->select('id_asignatura')->from('docente_asignatura')
-                    ->where('id_usuario', $usuario->id_usuario);
-            });
+            if ($request->filled('id_asignatura')) {
+                $filtro = $request->validate(['id_asignatura' => ['required', 'integer', 'min:1']]);
+                $query->where('id_asignatura', $filtro['id_asignatura']);
+            }
+            $query->deDocente($usuario);
         } elseif ($usuario?->rolCanonico() === 'CONTROL_INGRESO') {
             $query->whereIn('id_examen', app(ControladorAccesoService::class)->examenesAsignados((int) $usuario->id_usuario));
         }
@@ -284,8 +288,7 @@ class ReporteController extends Controller
         if (!$examen) return response()->json(['message' => 'Examen no encontrado.'], 404);
 
         $usuario = $request->user();
-        if ($usuario?->rolCanonico() === 'DOCENTE' && !DB::table('docente_asignatura')
-            ->where('id_usuario', $usuario->id_usuario)->where('id_asignatura', $examen->id_asignatura)->exists()) {
+        if (!$examen->accesiblePara($usuario)) {
             return response()->json(['message' => 'No tiene permisos para consultar este examen.'], 403);
         }
         if ($usuario?->rolCanonico() === 'CONTROL_INGRESO'
@@ -298,13 +301,12 @@ class ReporteController extends Controller
 
     private function filtrarExamenes($query, array $filters, $usuario, $asignacionesControl): void
     {
+        if (isset($filters['id_asignatura'])) $query->where('id_asignatura', $filters['id_asignatura']);
         if (!empty($filters['id_examen'])) $query->where('id_examen', $filters['id_examen']);
         if (!empty($filters['fecha_desde'])) $query->whereDate('fecha', '>=', $filters['fecha_desde']);
         if (!empty($filters['fecha_hasta'])) $query->whereDate('fecha', '<=', $filters['fecha_hasta']);
         if ($usuario?->rolCanonico() === 'DOCENTE') {
-            $query->whereIn('id_asignatura', DB::table('docente_asignatura')
-                ->where('id_usuario', $usuario->id_usuario)
-                ->select('id_asignatura'));
+            $query->deDocente($usuario);
         } elseif ($usuario?->rolCanonico() === 'CONTROL_INGRESO') {
             $query->whereIn('id_examen', app(ControladorAccesoService::class)->examenesAsignados((int) $usuario->id_usuario));
         }
@@ -345,6 +347,7 @@ class ReporteController extends Controller
 
     private function filtrarEventos($query, array $filters, $usuario, string $examenAlias, string $estudianteAlias, string $fechaColumna, ?string $asignacionExpr = null): void
     {
+        if (isset($filters['id_asignatura'])) $query->where("{$examenAlias}.id_asignatura", $filters['id_asignatura']);
         if (!empty($filters['id_examen'])) $query->where("{$examenAlias}.id_examen", $filters['id_examen']);
         if (!empty($filters['fecha_desde'])) $query->whereDate($fechaColumna, '>=', $filters['fecha_desde']);
         if (!empty($filters['fecha_hasta'])) $query->whereDate($fechaColumna, '<=', $filters['fecha_hasta']);
@@ -362,6 +365,7 @@ class ReporteController extends Controller
         }
         if ($usuario?->rolCanonico() === 'DOCENTE') {
             $idUsuario = (int) $usuario->id_usuario;
+            $query->where("{$examenAlias}.id_docente", $idUsuario);
             $query->whereExists(function ($sub) use ($idUsuario, $examenAlias, $estudianteAlias) {
                 $sub->selectRaw('1')->from('docente_asignatura as da')
                     ->whereColumn('da.id_asignatura', "{$examenAlias}.id_asignatura")

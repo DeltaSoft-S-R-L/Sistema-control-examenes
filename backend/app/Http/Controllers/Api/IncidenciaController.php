@@ -219,6 +219,7 @@ class IncidenciaController extends Controller
                     $join->on('e.id_estudiante', '=', 'i.id_estudiante')
                         ->on('e.id_carrera', '=', 'da.id_carrera');
                 })
+                ->whereColumn('ex.id_docente', 'da.id_usuario')
                 ->where('da.id_usuario', $usuario->id_usuario)
                 ->where(function ($scope) {
                     $scope->whereNull('i.id_estudiante')->orWhereNotNull('e.id_estudiante');
@@ -347,10 +348,6 @@ class IncidenciaController extends Controller
     {
         $incidencia = Incidencia::with(['estudiante', 'examen', 'usuario'])->findOrFail($id);
         $usuario = $request->user();
-        if ($usuario?->rolCanonico() === 'DOCENTE' && !DB::table('docente_asignatura')
-            ->where('id_usuario', $usuario->id_usuario)->where('id_asignatura', $incidencia->examen?->id_asignatura)->exists()) {
-            return response()->json(['message' => 'No tiene permisos para consultar esta incidencia.'], 403);
-        }
         if ($usuario?->rolCanonico() === 'DOCENTE'
             && !$this->docentePuedeGestionar($request, (int) $incidencia->id_examen, $incidencia->id_estudiante ? (int) $incidencia->id_estudiante : null)) {
             return response()->json(['message' => 'No tiene permisos para consultar esta incidencia.'], 403);
@@ -399,6 +396,12 @@ class IncidenciaController extends Controller
     public function update(Request $request, string $id, ControladorAccesoService $controladorAcceso)
     {
         $incidencia = Incidencia::findOrFail($id);
+        abort_unless($this->docentePuedeGestionar(
+            $request,
+            (int) $incidencia->id_examen,
+            $incidencia->id_estudiante ? (int) $incidencia->id_estudiante : null
+        ), 403);
+
         if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO'
             && !$controladorAcceso->puedeAccederIncidencia(
                 (int) $request->user()->id_usuario,
@@ -421,6 +424,12 @@ class IncidenciaController extends Controller
     public function destroy(Request $request, string $id, ControladorAccesoService $controladorAcceso)
     {
         $incidencia = Incidencia::findOrFail($id);
+        abort_unless($this->docentePuedeGestionar(
+            $request,
+            (int) $incidencia->id_examen,
+            $incidencia->id_estudiante ? (int) $incidencia->id_estudiante : null
+        ), 403);
+
         if ($request->user()?->rolCanonico() === 'CONTROL_INGRESO'
             && !$controladorAcceso->puedeAccederIncidencia(
                 (int) $request->user()->id_usuario,
@@ -443,6 +452,7 @@ class IncidenciaController extends Controller
 
         $query = DB::table('docente_asignatura as da')
             ->join('examen as ex', 'ex.id_asignatura', '=', 'da.id_asignatura')
+            ->whereColumn('ex.id_docente', 'da.id_usuario')
             ->where('da.id_usuario', $usuario->id_usuario)
             ->where('ex.id_examen', $idExamen);
 

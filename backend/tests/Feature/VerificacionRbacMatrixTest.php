@@ -152,6 +152,7 @@ class VerificacionRbacMatrixTest extends TestCase
             'descripcion'      => 'Examen final presencial',
             'estado'           => 'PROGRAMADO',
         ]);
+        $this->examen->forceFill(['id_docente' => $this->docenteUser->id_usuario])->save();
 
         // Habilitación válida del estudiante para el examen
         Habilitacion::create([

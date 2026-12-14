@@ -103,10 +103,13 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
 
   const cargarExamenes = async () => {
     try {
-      const res = await api.get("/examenes", { params: { per_page: 100 } });
+      const filtros = { per_page: 100 };
+      const materia = parametros.get("id_asignatura");
+      if (materia && getUsuario()?.rol === ROLES.DOCENTE) filtros.id_asignatura = materia;
+      const res = await api.get("/examenes", { params: filtros });
       const lista = [...(res.data.data || res.data || [])];
       for (let page = 2; page <= (res.data.last_page ?? 1); page++) {
-        const respuesta = await api.get("/examenes", { params: { per_page: 100, page } });
+        const respuesta = await api.get("/examenes", { params: { ...filtros, page } });
         lista.push(...respuesta.data.data);
       }
 

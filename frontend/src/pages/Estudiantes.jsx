@@ -1,4 +1,5 @@
 ﻿import React, { useEffect, useState } from "react";
+import useMateriaEnRuta from "../utils/useMateriaEnRuta";
 import api from "../services/api";
 import ImportarEstudiantesModal from "../components/estudiantes/ImportarEstudiantesModal";
 import EditarEstudianteModal from "../components/estudiantes/EditarEstudianteModal";
@@ -15,14 +16,16 @@ export default function Estudiantes() {
   const [totalEstudiantes, setTotalEstudiantes] = useState(0);
   const [loading, setLoading] = useState(true);
   const [materiasDocente, setMateriasDocente] = useState([]);
-  const [materiaSeleccionada, setMateriaSeleccionada] = useState("");
+  const [materiaAdmin, setMateriaSeleccionada] = useState("");
+  const [materiaDocente, cambiarMateriaDocente] = useMateriaEnRuta(materiasDocente, !esAdministrador);
+  const materiaSeleccionada = esAdministrador ? materiaAdmin : materiaDocente;
   const [facultades, setFacultades] = useState([]);
   const [facultadSeleccionada, setFacultadSeleccionada] = useState("");
   const [carreras, setCarreras] = useState([]);
   const [asignaturas, setAsignaturas] = useState([]);
   const [carreraSeleccionada, setCarreraSeleccionada] = useState("");
   const [estadoSeleccionado, setEstadoSeleccionado] = useState("");
-  const [cargandoMaterias, setCargandoMaterias] = useState(false);
+  const [cargandoMaterias, setCargandoMaterias] = useState(!esAdministrador && Boolean(usuario.id));
   const [buscar, setBuscar] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -35,6 +38,9 @@ export default function Estudiantes() {
 
   const [mensaje, setMensaje] = useState("");
   const [errorReenvio, setErrorReenvio] = useState("");
+  const [errorMaterias, setErrorMaterias] = useState("");
+  const [materiaConsultada, setMateriaConsultada] = useState("");
+  const cargandoListado = loading || (!esAdministrador && (cargandoMaterias || (Boolean(materiaDocente) && materiaConsultada !== materiaDocente)));
 
   useEffect(() => {
     if (esAdministrador || !usuario.id) return;
@@ -55,6 +61,7 @@ export default function Estudiantes() {
 
         if (vigente) {
           setMateriasDocente([]);
+          setErrorMaterias("No se pudieron cargar las materias asignadas.");
         }
       } finally {
         if (vigente) {
@@ -104,6 +111,7 @@ export default function Estudiantes() {
   }, [esAdministrador, carreraSeleccionada]);
 
   const fetchEstudiantes = async (search = "", page = 1) => {
+    if (!esAdministrador && !materiaDocente) return;
     const solicitud = ++solicitudEstudiantes.current;
     try {
       setLoading(true);
@@ -129,14 +137,26 @@ export default function Estudiantes() {
       console.error("Error al obtener estudiantes:", err);
       setEstudiantes([]);
       setTotalEstudiantes(0);
+      setTotalPages(1);
     } finally {
-      if (solicitud === solicitudEstudiantes.current) setLoading(false);
+      if (solicitud === solicitudEstudiantes.current) {
+        setMateriaConsultada(materiaSeleccionada);
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
+    if (!esAdministrador && !materiaDocente) {
+      setLoading(false);
+      setEstudiantes([]);
+      setTotalEstudiantes(0);
+      setTotalPages(1);
+      return undefined;
+    }
     fetchEstudiantes(buscar, currentPage);
-  }, [currentPage, materiaSeleccionada, facultadSeleccionada, carreraSeleccionada, estadoSeleccionado]);
+    return () => { solicitudEstudiantes.current += 1; };
+  }, [currentPage, materiaSeleccionada, facultadSeleccionada, carreraSeleccionada, estadoSeleccionado, esAdministrador]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -385,15 +405,13 @@ export default function Estudiantes() {
                     id="filtro-materia"
                     className="form-select"
                     value={materiaSeleccionada}
-                    disabled={cargandoMaterias}
+                    disabled={!materiaDocente}
                     onChange={(e) => {
-                      const nuevaMateria = e.target.value;
-
-                      setMateriaSeleccionada(nuevaMateria);
+                      cambiarMateriaDocente(e.target.value);
                       setCurrentPage(1);
                     }}
                   >
-                    <option value="">Todas mis materias</option>
+                    {!materiaDocente && <option value="">{cargandoMaterias ? "Cargando materias…" : "Sin materias disponibles"}</option>}
 
                     {materiasDocente.map((materia) => (
                       <option
@@ -404,11 +422,17 @@ export default function Estudiantes() {
                       </option>
                     ))}
                   </select>
+                  {!cargandoMaterias && !materiaDocente && (
+                    <div className={errorMaterias ? "alert alert-danger mt-2" : "alert alert-info mt-2"}
+                      role={errorMaterias ? "alert" : "status"}>
+                      {errorMaterias || "No tienes materias asignadas"}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
 
-            {!loading && (
+            {!cargandoListado && (
               <span className="badge text-bg-light border">
                 {totalEstudiantes}{" "}
                 {totalEstudiantes === 1 ? "estudiante" : "estudiantes"}
@@ -434,7 +458,7 @@ export default function Estudiantes() {
               </thead>
 
               <tbody>
-                {loading ? (
+                {cargandoListado ? (
                   <tr>
                     <td colSpan={8} className="text-center py-5">
                       <div className="spinner-border spinner-border-sm text-primary me-2"></div>
@@ -543,7 +567,7 @@ export default function Estudiantes() {
           </div>
         </div>
 
-        {!loading && totalPages > 1 && (
+        {!cargandoListado && totalPages > 1 && (
           <div className="card-footer bg-white border-0 py-3">
             <nav aria-label="Navegación de páginas de estudiantes">
               <ul className="pagination justify-content-center mb-0">

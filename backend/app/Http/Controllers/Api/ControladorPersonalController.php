@@ -134,12 +134,9 @@ class ControladorPersonalController extends Controller
             return response()->json(['message' => 'El controlador no está bajo tu responsabilidad.'], 404);
         }
 
-        $materiasDocente = DB::table('docente_asignatura')
-            ->where('id_usuario', $request->user()->id_usuario)
-            ->select('id_asignatura');
         $tieneAsignaciones = ControladorExamen::query()
             ->where('id_usuario', $controlador->id_usuario)
-            ->whereHas('examen', fn ($examen) => $examen->whereIn('id_asignatura', $materiasDocente))
+            ->whereHas('examen', fn ($examen) => $examen->deDocente($request->user()))
             ->exists();
 
         if ($tieneAsignaciones) {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import FormularioDecision from '../components/FormularioDecision';
 import { ROLES, tieneRol } from '../utils/auth';
@@ -10,7 +11,13 @@ const tipos = [
   ['OTRO', 'Otra situación'],
 ];
 
-export default function Incidencias() {
+export function RutaIncidencias() {
+  const [params] = useSearchParams();
+  const idMateria = tieneRol(ROLES.DOCENTE) ? params.get('id_asignatura') : null;
+  return <Incidencias key={idMateria} idMateria={idMateria} />;
+}
+
+export default function Incidencias({ idMateria }) {
   const [examenes, setExamenes] = useState([]);
   const [incidencias, setIncidencias] = useState([]);
   const [examenFiltro, setExamenFiltro] = useState('');
@@ -45,7 +52,13 @@ export default function Incidencias() {
     } finally { setCargando(false); }
   }, [examenFiltro, buscar, pendientes, pagina]);
 
-  useEffect(() => { api.get('/examenes', { params: { per_page: 100 } }).then(({ data }) => setExamenes(data.data || data || [])).catch(() => setError('No se pudieron cargar los exámenes.')); }, []);
+  useEffect(() => {
+    const params = { per_page: 100 };
+    if (idMateria) params.id_asignatura = idMateria;
+    api.get('/examenes', { params })
+      .then(({ data }) => setExamenes(data.data || data || []))
+      .catch(() => setError('No se pudieron cargar los exámenes.'));
+  }, [idMateria]);
   useEffect(() => { cargar(); }, [cargar]);
 
   const enviar = async (event) => {

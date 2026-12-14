@@ -51,6 +51,7 @@ class IngresoController extends Controller
                     $join->on('da.id_asignatura', '=', 'ex.id_asignatura')
                         ->on('da.id_carrera', '=', 'e.id_carrera');
                 })
+                ->whereColumn('ex.id_docente', 'da.id_usuario')
                 ->where('da.id_usuario', $idUsuario)
                 ->select('i.id_ingreso'));
 
@@ -62,6 +63,7 @@ class IngresoController extends Controller
                     $join->on('da.id_asignatura', '=', 'ex.id_asignatura')
                         ->on('da.id_carrera', '=', 'e.id_carrera');
                 })
+                ->whereColumn('ex.id_docente', 'da.id_usuario')
                 ->where('da.id_usuario', $idUsuario)
                 ->select('ii.id_intento'));
         } elseif ($usuario?->rolCanonico() === 'CONTROL_INGRESO') {
@@ -556,6 +558,7 @@ class IngresoController extends Controller
         return DB::table('docente_asignatura as da')
             ->join('examen as ex', 'ex.id_asignatura', '=', 'da.id_asignatura')
             ->join('estudiante as e', 'e.id_carrera', '=', 'da.id_carrera')
+            ->whereColumn('ex.id_docente', 'da.id_usuario')
             ->where('da.id_usuario', $idUsuario)
             ->where('ex.id_examen', $idExamen)
             ->where('e.id_estudiante', $idEstudiante)

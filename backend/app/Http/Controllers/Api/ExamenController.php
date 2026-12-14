@@ -54,11 +54,17 @@ class ExamenController extends Controller
         $query = Examen::query()->with('asignatura');
 
         if ($rol === 'DOCENTE') {
-            $query->whereIn('id_asignatura', function ($sub) use ($usuario) {
-                $sub->select('id_asignatura')
-                    ->from('docente_asignatura')
-                    ->where('id_usuario', $usuario->id_usuario);
-            });
+            $materias = DB::table('docente_asignatura as da')
+                ->select('da.id_asignatura')
+                ->where('da.id_usuario', $usuario->id_usuario);
+            if ($request->filled('id_asignatura')) {
+                $filtro = $request->validate(['id_asignatura' => ['required', 'integer', 'min:1']]);
+                $materias->where('da.id_asignatura', $filtro['id_asignatura']);
+            } else {
+                $materias->join('asignatura as a', 'a.id_asignatura', '=', 'da.id_asignatura')
+                    ->orderBy('a.nombre')->orderBy('da.id_asignatura')->limit(1);
+            }
+            $query->where('id_docente', $usuario->id_usuario)->whereIn('id_asignatura', $materias);
             $query->with('asignacionesAmbiente.ambiente');
         } elseif ($rol === 'CONTROL_INGRESO') {
             $idUsuario = (int) $usuario->id_usuario;
@@ -80,7 +86,7 @@ class ExamenController extends Controller
             $query->whereDate('fecha', $request->fecha);
         }
 
-        if ($request->filled('id_asignatura')) {
+        if ($rol !== 'DOCENTE' && $request->filled('id_asignatura')) {
             $query->where('id_asignatura', $request->id_asignatura);
         }
 
@@ -154,7 +160,11 @@ class ExamenController extends Controller
 
             unset($data['id_ambiente'], $data['id_ambientes']);
 
-            $examen = Examen::create($data);
+            $examen = new Examen($data);
+            $examen->id_docente = $request->user()->rolCanonico() === 'DOCENTE'
+                ? $request->user()->id_usuario
+                : null;
+            $examen->save();
 
             foreach ($idAmbientes as $idAmb) {
                 AsignacionAmbiente::create([
@@ -227,7 +237,7 @@ class ExamenController extends Controller
         }
         $examen = $query->findOrFail($id);
 
-        if ($rol === 'DOCENTE' && !$this->docenteTieneMateria($usuario, (int) $examen->id_asignatura)) {
+        if (!$examen->accesiblePara($usuario)) {
             return response()->json([
                 'message' => 'No tiene permisos para consultar este examen.',
             ], 403);
@@ -249,7 +259,7 @@ class ExamenController extends Controller
         $usuario = $request->user();
         $examen = Examen::findOrFail($id);
 
-        if (!$this->docenteTieneMateria($usuario, (int) $examen->id_asignatura)) {
+        if (!$this->docenteTieneMateria($usuario, (int) $examen->id_asignatura) || !$examen->accesiblePara($usuario)) {
             return response()->json([
                 'message' => 'No tiene permisos para modificar este examen.',
             ], 403);
@@ -466,7 +476,7 @@ class ExamenController extends Controller
         $usuario = $request->user();
         $examen = Examen::findOrFail($id);
 
-        if (!$this->docenteTieneMateria($usuario, (int) $examen->id_asignatura)) {
+        if (!$this->docenteTieneMateria($usuario, (int) $examen->id_asignatura) || !$examen->accesiblePara($usuario)) {
             return response()->json([
                 'message' => 'No tiene permisos para eliminar este examen.',
             ], 403);
@@ -513,8 +523,11 @@ class ExamenController extends Controller
     // GET /api/examenes/{id}/auditoria
     // Consulta del historial de auditoría de un examen específico
     // ─────────────────────────────────────────────
-    public function auditoria(string $id)
+    public function auditoria(Request $request, string $id)
     {
+        $examen = Examen::withTrashed()->findOrFail($id);
+        abort_unless($examen->accesiblePara($request->user()), 403);
+
         $auditorias = Auditoria::with('usuario:id_usuario,username,nombre,apellido')
             ->where('entidad', 'EXAMEN')
             ->where('id_registro', $id)

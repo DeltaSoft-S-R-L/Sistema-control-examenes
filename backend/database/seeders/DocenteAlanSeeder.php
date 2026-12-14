@@ -72,19 +72,21 @@ class DocenteAlanSeeder extends Seeder
         }
 
         // Crear Examen para ALGORITMOS AVANZADOS
-        $examen = Examen::updateOrCreate(
+        $examen = Examen::firstOrNew(
             [
                 'id_asignatura' => $idAsignatura,
                 'nombre'        => 'Primer Parcial - Algoritmos Avanzados (Docente Alan)',
-            ],
-            [
-                'fecha'            => now()->addDays(4)->format('Y-m-d'),
-                'hora_inicio'      => '10:00:00',
-                'duracion_minutos' => 120,
-                'descripcion'      => 'Examen parcial oficial asignado a la materia del docente Alan Peralta.',
-                'estado'           => 'PROGRAMADO',
             ]
         );
+        $examen->fill([
+            'fecha'            => now()->addDays(4)->format('Y-m-d'),
+            'hora_inicio'      => '10:00:00',
+            'duracion_minutos' => 120,
+            'descripcion'      => 'Examen parcial oficial asignado a la materia del docente Alan Peralta.',
+            'estado'           => 'PROGRAMADO',
+        ]);
+        $examen->id_docente = $docente->id_usuario;
+        $examen->save();
 
         // Asignar ambiente (Laboratorio 102)
         AsignacionAmbiente::updateOrCreate(

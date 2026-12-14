@@ -1,9 +1,12 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useSearchParams } from 'react-router-dom';
 import { getRol, ROLES } from '../utils/auth';
 
 export default function Sidebar() {
   const rol = getRol();
+  const [params] = useSearchParams();
+  const idMateria = rol === ROLES.DOCENTE ? params.get('id_asignatura') : null;
+  const rutasPorMateria = ['/', '/examenes', '/estudiantes', '/habilitaciones', '/reportes', '/control-ingreso', '/incidencias'];
 
   const links = [
     {
@@ -28,7 +31,7 @@ export default function Sidebar() {
       to: '/estudiantes',
       label: 'Estudiantes',
       icon: 'bi-people',
-      roles: [ROLES.ADMINISTRADOR],
+      roles: [ROLES.ADMINISTRADOR, ROLES.DOCENTE],
     },
     {
       to: '/usuarios',
@@ -54,7 +57,7 @@ export default function Sidebar() {
     },
     {
       to: '/habilitaciones',
-      label: 'Estudiantes',
+      label: 'Habilitaciones',
       icon: 'bi-person-check',
       roles: [
         ROLES.DOCENTE,
@@ -105,7 +108,9 @@ export default function Sidebar() {
         {linksVisibles.map((link) => (
           <NavLink
             key={link.to}
-            to={link.to}
+            to={idMateria && rutasPorMateria.includes(link.to)
+              ? { pathname: link.to, search: new URLSearchParams({ id_asignatura: idMateria }).toString() }
+              : link.to}
             end={link.to === '/'}
             className={({ isActive }) =>
               `list-group-item list-group-item-action d-flex align-items-center rounded mb-1 py-2 ${

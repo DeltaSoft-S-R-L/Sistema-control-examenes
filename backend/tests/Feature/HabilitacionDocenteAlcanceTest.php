@@ -26,6 +26,7 @@ class HabilitacionDocenteAlcanceTest extends SQLiteSeguroTestCase
         Sanctum::actingAs($contexto['docente']);
 
         $examen = $this->crearExamen($contexto['asignatura']);
+        $examen->forceFill(['id_docente' => $contexto['docente']->id_usuario])->save();
         $estudianteVisible = $this->crearEstudiante($contexto['carrera'], '10001', 'Visible');
         $otraFacultad = Facultad::create(['codigo' => 'FOTR', 'nombre' => 'Otra facultad']);
         $otraCarrera = Carrera::create([
@@ -74,6 +75,7 @@ class HabilitacionDocenteAlcanceTest extends SQLiteSeguroTestCase
         $this->getJson('/api/habilitaciones')->assertUnprocessable();
 
         $examenPropio = $this->crearExamen($contexto['asignatura']);
+        $examenPropio->forceFill(['id_docente' => $contexto['docente']->id_usuario])->save();
         $otraFacultad = Facultad::create(['codigo' => 'FOTR', 'nombre' => 'Otra facultad']);
         $otraCarrera = Carrera::create([
             'id_facultad' => $otraFacultad->id_facultad,

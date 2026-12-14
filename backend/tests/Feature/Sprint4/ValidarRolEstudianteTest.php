@@ -157,6 +157,7 @@ class ValidarRolEstudianteTest extends SQLiteSeguroTestCase
         $this->tokenDocente = $this->docente
             ->createToken('test-docente')->plainTextToken;
 
+        $this->examen->forceFill(['id_docente' => $this->docente->id_usuario])->save();
         DB::table('docente_asignatura')->insert([
             'id_usuario'    => $this->docente->id_usuario,
             'id_asignatura' => $this->asignatura->id_asignatura,

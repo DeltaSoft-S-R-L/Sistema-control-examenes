@@ -83,19 +83,21 @@ class DocenteSebasSeeder extends Seeder
         }
 
         // 5. Crear Examen para la materia del docente
-        $examen = Examen::updateOrCreate(
+        $examen = Examen::firstOrNew(
             [
                 'id_asignatura' => $idAsignatura,
                 'nombre'        => 'Primer Parcial - Ing. de Software (Docente Sebas)',
-            ],
-            [
-                'fecha'            => now()->addDays(3)->format('Y-m-d'),
-                'hora_inicio'      => '09:00:00',
-                'duracion_minutos' => 90,
-                'descripcion'      => 'Examen parcial oficial asignado a la materia del docente Sebastian.',
-                'estado'           => 'PROGRAMADO',
             ]
         );
+        $examen->fill([
+            'fecha'            => now()->addDays(3)->format('Y-m-d'),
+            'hora_inicio'      => '09:00:00',
+            'duracion_minutos' => 90,
+            'descripcion'      => 'Examen parcial oficial asignado a la materia del docente Sebastian.',
+            'estado'           => 'PROGRAMADO',
+        ]);
+        $examen->id_docente = $docente->id_usuario;
+        $examen->save();
 
         // Asignar ambiente (Laboratorio 101)
         AsignacionAmbiente::updateOrCreate(

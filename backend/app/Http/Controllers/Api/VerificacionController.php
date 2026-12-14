@@ -154,7 +154,8 @@ class VerificacionController extends Controller
         }
 
         if ($request->user()?->rolCanonico() === 'DOCENTE'
-            && !$this->docentePuedeVerificar($request, (int) $estudiante->id_estudiante, (int) $examen->id_asignatura)) {
+            && (!$examen->accesiblePara($request->user())
+                || !$this->docentePuedeVerificar($request, (int) $estudiante->id_estudiante, (int) $examen->id_asignatura))) {
             return response()->json([
                 'message' => 'No puede verificar estudiantes fuera de sus materias y carreras asignadas.',
                 'code' => 'DOCENTE_FUERA_DE_ALCANCE',
@@ -321,7 +322,8 @@ class VerificacionController extends Controller
         }
 
         if ($request->user()?->rolCanonico() === 'DOCENTE'
-            && !$this->docentePuedeVerificar($request, (int) $estudiante->id_estudiante, (int) $examen->id_asignatura)) {
+            && (!$examen->accesiblePara($request->user())
+                || !$this->docentePuedeVerificar($request, (int) $estudiante->id_estudiante, (int) $examen->id_asignatura))) {
             return response()->json([
                 'message' => 'No puede verificar estudiantes fuera de sus materias y carreras asignadas.',
                 'code' => 'DOCENTE_FUERA_DE_ALCANCE',
@@ -652,6 +654,11 @@ class VerificacionController extends Controller
                 'code' => 'CONTROL_NO_ASIGNADO',
                 'error' => 'CONTROL_NO_ASIGNADO',
             ], 403);
+        }
+
+        if ($request->user()?->rolCanonico() === 'DOCENTE'
+            && !Examen::query()->deDocente($request->user())->whereKey($validated['id_examen'])->exists()) {
+            return response()->json(['message' => 'No tiene acceso a este examen.'], 403);
         }
 
         // Buscar habilitación

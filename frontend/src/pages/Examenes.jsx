@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import api from '../services/api';
+import { ROLES, tieneRol } from '../utils/auth';
+import useMateriaEnRuta from '../utils/useMateriaEnRuta';
 import NuevoExamenModal from '../components/examenes/NuevoExamenModal';
 import EditarExamenModal from '../components/examenes/EditarExamenModal';
 import AuditoriaExamenModal from '../components/examenes/AuditoriaExamenModal';
@@ -8,6 +10,13 @@ import NormasExamenModal from '../components/examenes/NormasExamenModal';
 import ControladoresExamenModal from '../components/examenes/ControladoresExamenModal';
 
 export default function Examenes() {
+  const esDocente = tieneRol(ROLES.DOCENTE);
+  const [materias, setMaterias] = useState([]);
+  const [cargandoMaterias, setCargandoMaterias] = useState(esDocente);
+  const [errorMaterias, setErrorMaterias] = useState('');
+  const [idMateria, cambiarMateria] = useMateriaEnRuta(materias, esDocente);
+  const [materiaConsultada, setMateriaConsultada] = useState('');
+  const solicitudExamenes = React.useRef(0);
   const [examenes, setExamenes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -30,6 +39,7 @@ export default function Examenes() {
   const [filtroFecha, setFiltroFecha] = useState('');
   const [pagina, setPagina] = useState(1);
   const [totalPaginas, setTotalPaginas] = useState(1);
+  const cargandoListado = loading || (esDocente && cargandoMaterias) || (Boolean(idMateria) && materiaConsultada !== idMateria);
 
   const construirFiltros = () => {
     const params = {};
@@ -44,29 +54,62 @@ export default function Examenes() {
   };
 
   const fetchExamenes = async (params = {}, paginaActual = 1) => {
+    if (esDocente && !idMateria) return;
+    const solicitud = ++solicitudExamenes.current;
     try {
       setLoading(true);
       setError(null);
-      const res = await api.get('/examenes', { params: { ...params, page: paginaActual } });
+      const filtros = { ...params, page: paginaActual };
+      if (idMateria) filtros.id_asignatura = idMateria;
+      const res = await api.get('/examenes', { params: filtros });
+      if (solicitud !== solicitudExamenes.current) return;
 
       setExamenes(res.data.data || res.data || []);
       setPagina(res.data.current_page ?? paginaActual);
       setTotalPaginas(res.data.last_page ?? 1);
 
     } catch (err) {
+      if (solicitud !== solicitudExamenes.current) return;
+      setExamenes([]);
+      setTotalPaginas(1);
       console.error('Error al cargar exámenes:', err);
       setError(
         err.response?.data?.message ||
           'No se pudieron cargar los exámenes. Verifique la conexión con el servidor.'
       );
     } finally {
-      setLoading(false);
+      if (solicitud === solicitudExamenes.current) {
+        setMateriaConsultada(idMateria);
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    fetchExamenes();
-  }, []);
+    if (esDocente && !idMateria) {
+      setLoading(false);
+      setExamenes([]);
+      return undefined;
+    }
+    fetchExamenes(construirFiltros());
+    return () => { solicitudExamenes.current += 1; };
+  }, [idMateria, esDocente]);
+
+  useEffect(() => {
+    if (!esDocente) return undefined;
+    const controller = new AbortController();
+    api.get('/docente/mis-materias', { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setMaterias(data.materias || []);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setErrorMaterias('No se pudieron cargar las materias asignadas.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCargandoMaterias(false);
+      });
+    return () => controller.abort();
+  }, [esDocente]);
 
   const handleFiltrar = (e) => {
     e.preventDefault();
@@ -176,11 +219,17 @@ export default function Examenes() {
           type="button"
           className="btn btn-primary shadow-sm fw-semibold"
           onClick={() => setIsModalOpen(true)}
+          disabled={esDocente && !idMateria}
         >
           <i className="bi bi-plus-circle me-2"></i>Nuevo Examen
         </button>
       </div>
 
+      {esDocente && !cargandoMaterias && !idMateria && (
+        <div className={errorMaterias ? 'alert alert-danger' : 'alert alert-info'} role={errorMaterias ? 'alert' : 'status'}>
+          {errorMaterias || 'No tienes materias asignadas'}
+        </div>
+      )}
       {/* Alertas */}
       {mensaje && (
         <div className="alert alert-success alert-dismissible fade show" role="alert">
@@ -202,6 +251,18 @@ export default function Examenes() {
       <div className="card border-0 shadow-sm rounded-4 mb-4">
         <div className="card-body p-3">
           <form onSubmit={handleFiltrar} className="row g-2 align-items-end">
+            {esDocente && (
+              <div className="col-12">
+                <label htmlFor="examen-materia" className="form-label small fw-semibold text-muted mb-1">Filtrar por materia</label>
+                <select id="examen-materia" className="form-select" value={idMateria} disabled={!idMateria}
+                  onChange={(evento) => cambiarMateria(evento.target.value)}>
+                  {!idMateria && <option value="">{cargandoMaterias ? 'Cargando materias…' : 'Sin materias disponibles'}</option>}
+                  {materias.map((materia) => (
+                    <option key={materia.id_asignatura} value={materia.id_asignatura}>{materia.nombre || materia.asignatura}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="col-12 col-md-4">
               <label className="form-label small fw-semibold text-muted mb-1">Buscar por nombre o descripción</label>
               <div className="input-group">
@@ -269,7 +330,7 @@ export default function Examenes() {
             <h5 className="fw-bold mb-0">Sesiones Registradas</h5>
             <small className="text-muted">Consulta y acciones auditadas del sistema</small>
           </div>
-          {!loading && (
+          {!cargandoListado && (
             <span className="badge text-bg-light border">
               {examenes.length} {examenes.length === 1 ? 'examen' : 'exámenes'}
             </span>
@@ -293,7 +354,7 @@ export default function Examenes() {
                 </tr>
               </thead>
               <tbody>
-                {loading ? (
+                {cargandoListado ? (
                   <tr>
                     <td colSpan="9" className="text-center py-5">
                       <div className="spinner-border spinner-border-sm text-primary me-2"></div>
@@ -427,7 +488,7 @@ export default function Examenes() {
       </div>
 
       {/* Modal Nuevo Examen */}
-      {!loading && totalPaginas > 1 && (
+      {!cargandoListado && totalPaginas > 1 && (
         <div className="d-flex justify-content-center align-items-center gap-2 mt-3">
           <button
             type="button"
@@ -452,6 +513,7 @@ export default function Examenes() {
       )}
       <NuevoExamenModal
         isOpen={isModalOpen}
+        idAsignaturaInicial={idMateria}
         onClose={() => setIsModalOpen(false)}
         onSuccess={() => {
           setMensaje('Examen creado con éxito.');
