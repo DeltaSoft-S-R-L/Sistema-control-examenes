@@ -25,6 +25,7 @@ export default function Habilitaciones() {
   const solicitudEstudiantes = useRef(0);
   const solicitudHabilitaciones = useRef(0);
   const [idExamen, setIdExamen] = useState('');
+  const [idMateria, setIdMateria] = useState('');
   const [seleccionados, setSeleccionados] = useState([]);
   const [buscar, setBuscar] = useState('');
   const [terminoAplicado, setTerminoAplicado] = useState('');
@@ -66,12 +67,16 @@ export default function Habilitaciones() {
     [examenes, idExamen],
   );
   const idAsignaturaExamen = examenActual?.id_asignatura ? Number(examenActual.id_asignatura) : null;
+  const idAsignaturaConsulta = idExamen ? idAsignaturaExamen : Number(idMateria) || null;
+  const consultandoEstudiantes = Boolean(idExamen || idMateria);
+  const columnas = idExamen ? 10 : 6;
 
-  const cargarEstudiantes = async (termino = '', paginaActual = 1, idAsignatura = null) => {
+  const cargarEstudiantes = async (termino, paginaActual, idAsignatura, soloActivos) => {
     const numeroSolicitud = ++solicitudEstudiantes.current;
     try {
       setLoading(true);
-      const params = { page: paginaActual, estado: 'ACTIVO' };
+      const params = { page: paginaActual };
+      if (soloActivos) params.estado = 'ACTIVO';
       if (termino) params.buscar = termino;
       if (idAsignatura) params.id_asignatura = idAsignatura;
 
@@ -118,7 +123,7 @@ export default function Habilitaciones() {
   }, []);
 
   useEffect(() => {
-    if (!idExamen) {
+    if (!consultandoEstudiantes) {
       solicitudEstudiantes.current += 1;
       setEstudiantes([]);
       setTotalPaginas(1);
@@ -126,8 +131,8 @@ export default function Habilitaciones() {
       return;
     }
 
-    cargarEstudiantes(terminoAplicado, pagina, idAsignaturaExamen);
-  }, [pagina, terminoAplicado, idAsignaturaExamen, idExamen]);
+    cargarEstudiantes(terminoAplicado, pagina, idAsignaturaConsulta, Boolean(idExamen));
+  }, [pagina, terminoAplicado, idAsignaturaConsulta, idExamen, consultandoEstudiantes]);
 
   const cargarHabilitaciones = useCallback(async () => {
     const numeroSolicitud = ++solicitudHabilitaciones.current;
@@ -182,16 +187,16 @@ export default function Habilitaciones() {
   ));
   const paginaSeleccionada = idsSeleccionables.length > 0 && idsSeleccionables.every((id) => seleccionados.includes(id));
 
-  const cambiarExamen = (event) => {
-    const idSeleccionado = event.target.value;
+  const cambiarConsulta = (examen, materia) => {
     solicitudEstudiantes.current += 1;
     solicitudHabilitaciones.current += 1;
     setAutorizacion(null);
-    setIdExamen(idSeleccionado);
+    setIdExamen(examen);
+    setIdMateria(materia);
     setEstudiantes([]);
     setHabilitaciones([]);
-    setLoading(Boolean(idSeleccionado));
-    setCargandoHabilitaciones(Boolean(idSeleccionado));
+    setLoading(Boolean(examen || materia));
+    setCargandoHabilitaciones(Boolean(examen));
     setPagina(1);
     setSeleccionados([]);
     setFiltroEstado('TODOS');
@@ -227,7 +232,9 @@ export default function Habilitaciones() {
       tipo: 'success',
       texto: `${resultado.importados} ${resultado.importados === 1 ? 'estudiante importado' : 'estudiantes importados'} correctamente.`,
     });
-    cargarEstudiantes(terminoAplicado, pagina, idAsignaturaExamen);
+    if (consultandoEstudiantes) {
+      cargarEstudiantes(terminoAplicado, pagina, idAsignaturaConsulta, Boolean(idExamen));
+    }
   };
 
   const habilitarSeleccionados = async () => {
@@ -369,7 +376,7 @@ export default function Habilitaciones() {
     <div>
       <div className="mb-4">
         <h2 className="fw-bold mb-1">Estudiantes</h2>
-        <p className="text-muted mb-0">Consulte y gestione la habilitación de sus estudiantes por examen.</p>
+        <p className="text-muted mb-0">Consulte sus estudiantes por materia o gestione sus habilitaciones por examen.</p>
       </div>
 
       {mensaje && (
@@ -381,9 +388,25 @@ export default function Habilitaciones() {
 
       <div className="card border-0 shadow-sm rounded-3 mb-4">
         <div className="card-body row g-3 align-items-end">
-          <div className="col-12 col-md-4">
+          {esDocente && (
+            <div className="col-12 col-md-6 col-xl-3">
+              <label htmlFor="materia-estudiantes" className="form-label fw-semibold">Materia</label>
+              <select id="materia-estudiantes" className="form-select" value={idMateria}
+                disabled={guardando || cargandoMaterias}
+                onChange={(event) => cambiarConsulta('', event.target.value)}>
+                <option value="">{cargandoMaterias ? 'Cargando materias...' : 'Seleccione una materia'}</option>
+                {materiasDocente.map((materia) => (
+                  <option key={materia.id_asignatura} value={materia.id_asignatura}>
+                    {materia.codigo} — {materia.asignatura}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="col-12 col-md-6 col-xl-3">
             <label htmlFor="examen" className="form-label fw-semibold">Examen</label>
-            <select id="examen" className="form-select" value={idExamen} onChange={cambiarExamen} disabled={guardando}>
+            <select id="examen" className="form-select" value={idExamen}
+              onChange={(event) => cambiarConsulta(event.target.value, '')} disabled={guardando}>
               <option value="">Seleccione un examen</option>
               {examenes.map((examen) => (
                 <option key={examen.id_examen} value={examen.id_examen}>
@@ -392,7 +415,7 @@ export default function Habilitaciones() {
               ))}
             </select>
           </div>
-          <div className="col-12 col-md-4">
+          {idExamen && <div className="col-12 col-md-6 col-xl-3">
             <button
               type="button"
               className="btn btn-primary w-100"
@@ -401,8 +424,8 @@ export default function Habilitaciones() {
             >
               {guardando ? 'Habilitando...' : `Habilitar seleccionados${seleccionados.length ? ` (${seleccionados.length})` : ''}`}
             </button>
-          </div>
-          <div className="col-12 col-md-4">
+          </div>}
+          <div className="col-12 col-md-6 col-xl-3">
             <button
               type="button"
               className="btn btn-outline-primary w-100"
@@ -419,11 +442,11 @@ export default function Habilitaciones() {
         <div className="card-header bg-white border-0 px-4 pt-4">
           <div className="d-flex flex-wrap justify-content-between gap-3 align-items-center">
             <div>
-              <h5 className="fw-bold mb-1">Estudiantes del examen</h5>
-              <p className="text-muted small mb-0">Consulte su habilitación, motivo, aula y fotografía; marque estudiantes pendientes para habilitarlos.</p>
+              <h5 className="fw-bold mb-1">{idExamen ? 'Estudiantes del examen' : 'Estudiantes por materia'}</h5>
+              {idExamen && <p className="text-muted small mb-0">Marque estudiantes pendientes para habilitarlos.</p>}
             </div>
             <div className="d-flex flex-wrap gap-2">
-              <select
+              {idExamen && <select
                 className="form-select"
                 aria-label="Filtrar por estado de habilitación"
                 value={filtroEstado}
@@ -436,7 +459,7 @@ export default function Habilitaciones() {
                 <option value="PENDIENTE">Pendiente</option>
                 <option value="HABILITADO">Habilitado</option>
                 <option value="NO_HABILITADO">Inhabilitado</option>
-              </select>
+              </select>}
               <form className="d-flex gap-2" onSubmit={buscarEstudiantes}>
                 <input
                   className="form-control"
@@ -456,7 +479,7 @@ export default function Habilitaciones() {
             <table className="table table-hover align-middle mb-0">
               <thead className="table-light">
                 <tr>
-                  <th className="ps-4" style={{ width: '48px' }}>
+                  {idExamen && <th className="ps-4" style={{ width: '48px' }}>
                     <input
                       className="form-check-input"
                       type="checkbox"
@@ -465,25 +488,26 @@ export default function Habilitaciones() {
                       disabled={loading || cargandoHabilitaciones || idsSeleccionables.length === 0}
                       aria-label="Seleccionar todos los estudiantes de esta página"
                     />
-                  </th>
+                  </th>}
                   <th>Código</th>
                   <th>CI</th>
                   <th>Fotografía</th>
                   <th>Nombre completo</th>
                   <th>Correo</th>
-                  <th>Aula asignada</th>
+                  {idExamen && <th>Aula asignada</th>}
                   <th>Estado</th>
-                  <th>Motivo</th>
-                  <th className="text-end pe-4">Acciones</th>
+                  {idExamen && <><th>Motivo</th><th className="text-end pe-4">Acciones</th></>}
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan="10" className="text-center py-5">Cargando estudiantes...</td></tr>
-                ) : !idExamen ? (
-                  <tr><td colSpan="10" className="text-center py-5 text-muted">Seleccione un examen para consultar sus estudiantes.</td></tr>
+                  <tr><td colSpan={columnas} className="text-center py-5">Cargando estudiantes...</td></tr>
+                ) : !consultandoEstudiantes ? (
+                  <tr><td colSpan={columnas} className="text-center py-5 text-muted">Seleccione una materia o un examen para consultar sus estudiantes.</td></tr>
                 ) : estudiantesVisibles.length === 0 ? (
-                  <tr><td colSpan="10" className="text-center py-5 text-muted">No se encontraron estudiantes con este estado.</td></tr>
+                  <tr><td colSpan={columnas} className="text-center py-5 text-muted">{idExamen
+                    ? 'No se encontraron estudiantes con este estado.'
+                    : 'No se encontraron estudiantes para esta materia.'}</td></tr>
                 ) : estudiantesVisibles.map((estudiante) => (
                   (() => {
                     const habilitacion = habilitacionesPorEstudiante.get(Number(estudiante.id_estudiante));
@@ -496,7 +520,7 @@ export default function Habilitaciones() {
                     const fotoNoValida = estadoFoto !== 'aprobada';
                     const aula = habilitacion?.asignacion_ambiente?.ambiente;
                     return <tr key={estudiante.id_estudiante}>
-                    <td className="ps-4">
+                    {idExamen && <td className="ps-4">
                       <input
                         className="form-check-input"
                         type="checkbox"
@@ -505,7 +529,7 @@ export default function Habilitaciones() {
                         disabled={!pendiente || guardando || cargandoHabilitaciones}
                         aria-label={`Seleccionar a ${estudiante.nombre} ${estudiante.apellido}`}
                       />
-                    </td>
+                    </td>}
                     <td className="fw-semibold text-primary">{estudiante.codigo_universitario}</td>
                     <td>{estudiante.ci}</td>
                     <td>
@@ -525,15 +549,15 @@ export default function Habilitaciones() {
                     </td>
                     <td>{estudiante.nombre} {estudiante.apellido}</td>
                     <td className="text-muted">{estudiante.correo || '-'}</td>
-                    <td>{aula?.nombre || aula?.nombre_ambiente || aula?.codigo || '—'}</td>
+                    {idExamen && <td>{aula?.nombre || aula?.nombre_ambiente || aula?.codigo || '—'}</td>}
                     <td>
-                      {inhabilitado ? (
+                      {!idExamen ? (estudiante.estado || '—') : inhabilitado ? (
                         <span className="badge text-bg-danger"><i className="bi bi-person-x-fill me-1" aria-hidden="true" />Inhabilitado</span>
                       ) : habilitado ? (
                         <span className="badge text-bg-success">Habilitado</span>
                       ) : <span className="badge text-bg-secondary">Pendiente</span>}
                     </td>
-                    <td>
+                    {idExamen && <><td>
                       {inhabilitado && (
                         <span className="text-muted small">{habilitacion.motivo_detalle || habilitacion.motivo || habilitacion.motivo_tipo || '—'}</span>
                       )}
@@ -562,7 +586,7 @@ export default function Habilitaciones() {
                           {revocando === habilitacion.id_habilitacion ? 'Revocando...' : 'Inhabilitar'}
                         </button>
                       )}
-                    </td>
+                    </td></>}
                   </tr>;
                   })()
                 ))}

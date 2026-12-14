@@ -29,7 +29,7 @@ class StoreExamenRequest extends FormRequest
             'fecha' => [
                 'required',
                 'date',
-                'after_or_equal:today',
+                'after_or_equal:'.now((string) config('app.exam_timezone', 'America/La_Paz'))->toDateString(),
             ],
             'hora_inicio' => [
                 'required',
