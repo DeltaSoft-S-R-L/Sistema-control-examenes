@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\PerfilEstudianteController;
 use App\Http\Controllers\Api\EstudianteFotoController;
 use App\Http\Controllers\Api\ReporteController;
 use App\Http\Controllers\Api\ControladorPersonalController;
+use App\Http\Controllers\Api\AdminAuditLogController;
 
 /*
 |--------------------------------------------------------------------------
@@ -51,7 +52,7 @@ Route::get('/estudiante/foto/{id_estudiante}/archivo', [EstudianteFotoController
     ->name('estudiante.foto.archivo');
 
 // Rutas protegidas con Sanctum y verificación de cuenta activa
-Route::middleware(['auth:sanctum', 'active'])->group(function () {
+Route::middleware(['auth:sanctum', 'active', 'audit.mutations'])->group(function () {
 
     // Sesión
     Route::post('/logout', [AuthController::class, 'logout']);
@@ -118,11 +119,15 @@ Route::get('/docente/mis-materias', [
         ->whereNumber('id')
         ->middleware(['role:ADMINISTRADOR,DOCENTE', 'throttle:6,1']);
     Route::middleware('role:ADMINISTRADOR')->get('/controladores/examenes', [ExamenControladorController::class, 'examenesGestionables']);
+    Route::middleware('role:ADMINISTRADOR')->get('/admin/audit-logs', [AdminAuditLogController::class, 'index']);
     Route::middleware('role:DOCENTE')->group(function () {
         Route::post('/docente/controladores', [ControladorPersonalController::class, 'store']);
         Route::patch('/docente/controladores/{id}', [ControladorPersonalController::class, 'update']);
         Route::delete('/docente/controladores/{id}', [ControladorPersonalController::class, 'destroy']);
     });
+
+    Route::post('/habilitaciones/sincronizar', [HabilitacionController::class, 'sincronizarOffline'])
+        ->middleware('role:DOCENTE,CONTROL_INGRESO');
 
     /*
     |--------------------------------------------------------------------------
@@ -231,7 +236,6 @@ Route::get('/docente/mis-materias', [
     |--------------------------------------------------------------------------
     */
     Route::middleware('role:DOCENTE')->group(function () {
-        Route::get('/habilitaciones', [HabilitacionController::class, 'index']);
         Route::get('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'show']);
         // El controlador limita al docente a sus materias y carreras asignadas.
         Route::patch('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'update']);
@@ -241,6 +245,9 @@ Route::get('/docente/mis-materias', [
         Route::post('/habilitaciones/masiva', [HabilitacionController::class, 'storeMasiva'])
             ->middleware('habilitaciones');
     });
+
+    Route::get('/habilitaciones', [HabilitacionController::class, 'index'])
+        ->middleware('role:DOCENTE,CONTROL_INGRESO');
 
     // Consulta del motivo de inhabilitación por estudiante y examen 
     Route::get('/examenes/{examen}/estudiantes/{estudiante}/inhabilitacion', [HabilitacionController::class, 'consultarMotivo'])

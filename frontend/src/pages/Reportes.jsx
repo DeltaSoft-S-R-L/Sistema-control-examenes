@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import { ROLES, tieneRol } from '../utils/auth';
+import './Reportes.css';
 
 const categorias = [
   ['examenes', 'Exámenes'],
@@ -135,7 +136,7 @@ export default function Reportes() {
 
   const cargarReporte = async (event) => {
     event.preventDefault();
-    const params = { categoria: filtros.categoria, per_page: 100, page: 1 };
+    const params = { categoria: filtros.categoria, per_page: 500, page: 1 };
     if (idMateria) params.id_asignatura = idMateria;
     for (const campo of ['id_examen', 'fecha_desde', 'fecha_hasta', 'buscar_estudiante', 'tipo', 'tipo_ingreso']) {
       if (filtros[campo]) params[campo] = filtros[campo].trim?.() || filtros[campo];
@@ -162,12 +163,15 @@ export default function Reportes() {
   const filtroPorTipo = filtros.categoria === 'ingresos' || filtros.categoria === 'asistencia';
   const mostrarTipo = filtros.categoria === 'incidencias';
 
-  return <div className="container-fluid py-4">
-    <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-4">
-      <div><h2 className="fw-bold mb-1">Reportes generales</h2><p className="text-muted mb-0">Consulta ingresos, asistencia, incidencias y autorizaciones con filtros combinables.</p></div>
+  return <div className="container-fluid py-4 report-print-area report-page">
+    <div className="report-page-header mb-4">
+      <div className="report-heading-icon"><i className="bi bi-bar-chart-line" /></div>
+      <div><span className="report-eyebrow">ANÁLISIS ACADÉMICO</span><h2 className="fw-bold mb-1">Reportes generales</h2><p className="text-muted mb-0">Consulta ingresos, asistencia, incidencias y autorizaciones con filtros combinables.</p></div>
     </div>
-    <form className="card border-0 shadow-sm mb-4" onSubmit={cargarReporte}>
-      <div className="card-body row g-3 align-items-end">
+    <form className="card border-0 shadow-sm mb-4 report-filters" onSubmit={cargarReporte}>
+      <div className="card-body">
+        <div className="report-filter-heading"><i className="bi bi-sliders2" /><div><h3>Criterios del reporte</h3><p>Combina los filtros para delimitar los registros que necesitas consultar.</p></div></div>
+        <div className="row g-3 align-items-end">
         <div className="col-12 col-lg-3"><label className="form-label" htmlFor="reporte-categoria">Reporte</label>
           <select id="reporte-categoria" className="form-select" value={filtros.categoria} onChange={(e) => cambiarFiltro('categoria', e.target.value)}>
             {categorias.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -190,23 +194,23 @@ export default function Reportes() {
         </div>}
         <div className="col-6 col-lg-2"><label className="form-label" htmlFor="reporte-fecha-desde">Fecha desde</label><input id="reporte-fecha-desde" className="form-control" type="date" value={filtros.fecha_desde} onChange={(e) => cambiarFiltro('fecha_desde', e.target.value)} /></div>
         <div className="col-6 col-lg-2"><label className="form-label" htmlFor="reporte-fecha-hasta">Fecha hasta</label><input id="reporte-fecha-hasta" className="form-control" type="date" value={filtros.fecha_hasta} onChange={(e) => cambiarFiltro('fecha_hasta', e.target.value)} /></div>
-        <div className="col-12 col-lg-3"><button className="btn btn-primary w-100" disabled={cargando}>{cargando ? 'Generando…' : 'Generar reporte'}</button></div>
+        <div className="col-12 col-lg-3 report-submit-action"><button className="btn btn-primary w-100" disabled={cargando}>{cargando ? 'Generando…' : 'Generar reporte'}</button></div>
+        </div>
+        <div className="report-filter-hint"><i className="bi bi-info-circle" />Las fechas se aplican al examen en asistencia y a la fecha del evento en ingresos e incidencias.</div>
       </div>
-      <div className="px-3 pb-3 small text-muted">Las fechas se aplican a la fecha del examen para asistencia y a la fecha del evento para ingresos e incidencias.</div>
     </form>
-    {error && <div className="alert alert-danger" role="alert">{error}</div>}
+    {error && <div className="alert alert-danger report-error" role="alert">{error}</div>}
     {reporte && <section aria-live="polite">
-      <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-        <div><h3 className="h5 fw-bold mb-1">{categorias.find(([value]) => value === filtros.categoria)?.[1]}</h3><span className="text-muted">{reporte.resumen?.total_registros ?? 0} registros encontrados</span><span className="d-block small text-success">Actualización automática cada 15 segundos</span></div>
+      <div className="report-results-header mb-3">
+        <div><span className="report-eyebrow">RESULTADOS</span><h3 className="h5 fw-bold mb-1">{categorias.find(([value]) => value === filtros.categoria)?.[1]}</h3><span className="report-result-count">{reporte.resumen?.total_registros ?? 0} registros encontrados</span><span className="d-block small text-success report-live-status"><i className="bi bi-arrow-repeat me-1" />Actualización automática cada 15 segundos</span></div>
         <div className="d-flex gap-2 report-actions"><button className="btn btn-outline-success" onClick={descargarCsv}><i className="bi bi-filetype-csv me-1" />Descargar CSV</button><button className="btn btn-outline-secondary" onClick={() => window.print()}><i className="bi bi-printer me-1" />Imprimir / PDF</button></div>
       </div>
-      <div className="card border-0 shadow-sm"><div className="table-responsive"><table className="table table-hover align-middle mb-0"><thead className="table-light"><tr>{defs.map(([, label]) => <th key={label}>{label}</th>)}</tr></thead><tbody>
+      <div className="card border-0 shadow-sm"><div className="table-responsive report-table-wrapper"><table className={`table table-hover align-middle mb-0 report-table report-table--${filtros.categoria}`}><thead className="table-light"><tr>{defs.map(([, label]) => <th key={label}>{label}</th>)}</tr></thead><tbody>
         {(reporte.data || []).map((row, index) => <tr key={claveFila(row, index)}>{defs.map(([key]) => <td key={key}>{formatearCelda(valorCampo(row, key), key)}</td>)}</tr>)}
         {!reporte.data?.length && <tr><td className="text-center text-muted py-4" colSpan={defs.length}>No hay registros para los filtros seleccionados.</td></tr>}
       </tbody></table></div>
-      {reporte.meta?.last_page > 1 && <div className="card-footer bg-white d-flex justify-content-between align-items-center"><button className="btn btn-outline-secondary btn-sm" disabled={reporte.meta.current_page <= 1 || cargando} onClick={() => irPagina(reporte.meta.current_page - 1)}>Anterior</button><span className="small text-muted">Página {reporte.meta.current_page} de {reporte.meta.last_page}</span><button className="btn btn-outline-secondary btn-sm" disabled={reporte.meta.current_page >= reporte.meta.last_page || cargando} onClick={() => irPagina(reporte.meta.current_page + 1)}>Siguiente</button></div>}
+      {reporte.meta?.last_page > 1 && <div className="card-footer bg-white d-flex justify-content-between align-items-center report-pagination"><button className="btn btn-outline-secondary btn-sm" disabled={reporte.meta.current_page <= 1 || cargando} onClick={() => irPagina(reporte.meta.current_page - 1)}>Anterior</button><span className="small text-muted">Página {reporte.meta.current_page} de {reporte.meta.last_page}</span><button className="btn btn-outline-secondary btn-sm" disabled={reporte.meta.current_page >= reporte.meta.last_page || cargando} onClick={() => irPagina(reporte.meta.current_page + 1)}>Siguiente</button></div>}
       </div>
     </section>}
-    <style>{'@media print { .report-actions, form, .sidebar, nav, .card-footer { display:none !important } .container-fluid { padding:0 !important } .card { box-shadow:none !important; border:1px solid #ddd !important } }'}</style>
   </div>;
 }
