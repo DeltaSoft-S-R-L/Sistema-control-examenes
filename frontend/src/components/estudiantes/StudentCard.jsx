@@ -48,6 +48,7 @@ function StudentPhoto({ estudiante }) {
 export default function StudentCard({
   estudiante,
   habilitacion,
+  antecedentesDisciplinarios = [],
   fechaHora,
   onConfirmarIngreso,
   confirmandoIngreso = false,
@@ -87,6 +88,7 @@ export default function StudentCard({
     const horaExpulsion = expulsion.fecha_hora ? new Date(expulsion.fecha_hora).toLocaleString('es-BO') : 'Hora no disponible';
     return <section className="card border-danger border-3 shadow-lg rounded-4 p-4 text-center mb-3" role="alert" aria-live="assertive">
       <div className="bg-danger text-white rounded-3 p-3 mb-3"><i className="bi bi-person-fill-slash display-3" aria-hidden="true" /><h2 className="fw-bold mt-2 mb-0">ESTUDIANTE EXPULSADO</h2></div>
+      {habilitacion.mensaje && <p>{habilitacion.mensaje}</p>}
       <StudentPhoto estudiante={estudiante} />
       <p className="fs-5 fw-bold mb-1">{nombreCompleto}</p><p className="mb-1">C.I.: {estudiante.ci || '—'} · Código SIS: {codigoSis}</p>
       <p className="mb-1"><strong>Motivo:</strong> {etiquetasMotivo[expulsion.motivo] || expulsion.motivo || habilitacion.motivo || 'No especificado'}</p>
@@ -201,6 +203,27 @@ export default function StudentCard({
             <i className="bi bi-door-open-fill me-1"></i>ACCESO AUTORIZADO
           </span>
         </div>
+        {antecedentesDisciplinarios.length > 0 && (
+          <div className="alert alert-warning text-start mb-3" role="alert">
+            <h3 className="h6 fw-bold">
+              <i className="bi bi-exclamation-triangle-fill me-2" aria-hidden="true" />
+              Advertencia: antecedentes disciplinarios registrados
+            </h3>
+            <ul className="mb-0 ps-3">
+              {antecedentesDisciplinarios.map((antecedente) => (
+                <li key={antecedente.id}>
+                  <strong>Expulsión por {antecedente.etiqueta.toLocaleLowerCase('es-BO')}</strong>
+                  {antecedente.detalle && <span className="d-block">{antecedente.detalle}</span>}
+                  {antecedente.fecha_hora && (
+                    <time className="d-block small" dateTime={antecedente.fecha_hora}>
+                      {new Date(antecedente.fecha_hora).toLocaleString('es-BO')}
+                    </time>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {habilitacion.autorizacion_excepcional && (
           <div className="alert alert-warning text-start py-2 mb-3" role="status">
             <strong>Autorización excepcional validada</strong>
@@ -310,6 +333,8 @@ export default function StudentCard({
           <i className="bi bi-slash-circle me-1"></i>ACCESO DENEGADO
         </span>
       </div>
+
+      {habilitacion?.mensaje && <p className="fw-semibold text-danger" role="alert">{habilitacion.mensaje}</p>}
 
       {/* Datos del estudiante */}
       <div className="bg-white rounded-3 p-3 text-start shadow-sm mb-3 border border-danger-subtle">

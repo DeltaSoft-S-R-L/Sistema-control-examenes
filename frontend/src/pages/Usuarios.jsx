@@ -568,14 +568,12 @@ export default function Usuarios() {
                         </td>
 
                         <td className="px-4 text-end">
-                          <div className="d-inline-grid gap-1" role="group" aria-label="Acciones del usuario"
-                            style={{ gridTemplateColumns: "repeat(5, 2rem)", gridAutoRows: "2rem" }}>
+                          <div className="d-flex flex-wrap justify-content-end gap-1" role="group" aria-label="Acciones del usuario">
                             {rol === "DOCENTE" && (
                               <>
                                 <button
                                   type="button"
-                                  className="btn btn-sm btn-outline-info d-grid p-0"
-                                  style={{ gridColumn: 1, gridRow: 1, placeItems: "center" }}
+                                  className="btn btn-sm btn-outline-info btn-icono-tabla"
                                   aria-label="Ver"
                                   onClick={() => abrirVerMaterias(usuario)}
                                   title="Ver materias asignadas"
@@ -585,8 +583,7 @@ export default function Usuarios() {
 
                                 <button
                                   type="button"
-                                  className="btn btn-sm btn-outline-success d-grid p-0"
-                                  style={{ gridColumn: 2, gridRow: 1, placeItems: "center" }}
+                                  className="btn btn-sm btn-outline-success btn-icono-tabla"
                                   aria-label="Materias"
                                   onClick={() => abrirMaterias(usuario)}
                                   title="Asignar materias"
@@ -598,8 +595,7 @@ export default function Usuarios() {
 
                             <button
                               type="button"
-                              className="btn btn-sm btn-outline-primary d-grid p-0"
-                              style={{ gridColumn: 3, gridRow: 1, placeItems: "center" }}
+                              className="btn btn-sm btn-outline-primary btn-icono-tabla"
                               aria-label="Editar"
                               onClick={() => abrirEdicion(usuario)}
                               title="Editar usuario"
@@ -608,14 +604,13 @@ export default function Usuarios() {
                             </button>
 
                             {usuario.estado?.toLowerCase() === "activo" && (
-                              <ReenviarConfirmacion idUsuario={usuario.id_usuario} />
+                              <ReenviarConfirmacion idUsuario={usuario.id_usuario} onExito={setMensaje} onError={setError} />
                             )}
 
                             {usuario.estado?.toLowerCase() === "activo" && (
                               <button
                                 type="button"
-                                className="btn btn-sm btn-outline-danger d-grid p-0"
-                                style={{ gridColumn: 4, gridRow: 1, placeItems: "center" }}
+                                className="btn btn-sm btn-outline-danger btn-icono-tabla"
                                 aria-label="Revocar acceso"
                                 onClick={() => abrirRevocacion(usuario)}
                                 title="Revocar acceso de la cuenta"
@@ -626,8 +621,7 @@ export default function Usuarios() {
 
                             <button
                               type="button"
-                              className="btn btn-sm btn-outline-danger d-grid p-0"
-                              style={{ gridColumn: 5, gridRow: 1, placeItems: "center" }}
+                              className="btn btn-sm btn-outline-danger btn-icono-tabla"
                               aria-label="Eliminar"
                               onClick={() => eliminarUsuario(usuario)}
                               disabled={eliminandoUsuario === usuario.id_usuario}

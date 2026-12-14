@@ -132,6 +132,53 @@ describe('Pruebas de interfaz de usuario - Respuesta de Examen No Correspondient
     expect(screen.queryByText(/ACCESO AUTORIZADO/i)).not.toBeInTheDocument();
   });
 
+  it('avisa que el examen no tiene habilitados sin culpar al estudiante', async () => {
+    const mensaje = 'Este examen aún no cuenta con estudiantes habilitados.';
+    api.post.mockRejectedValueOnce({
+      response: {
+        status: 422,
+        data: { code: 'NO_ASOCIADO', motivo_rechazo: 'EXAMEN_SIN_HABILITADOS', message: mensaje },
+      },
+    });
+
+    render(<ControlIngreso />);
+    const verificar = screen.getByRole('button', { name: /Verificar Estudiante/i });
+    await waitFor(() => expect(verificar).toBeEnabled());
+    fireEvent.change(screen.getByPlaceholderText(/Ej. 1234567/i), { target: { value: '99887766' } });
+    fireEvent.click(verificar);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(mensaje);
+    expect(screen.queryByText(/Estudiante No Asociado/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Autorizar ingreso/i })).not.toBeInTheDocument();
+  });
+
+  it('conserva el mensaje de foto requerida si cambia al confirmar el ingreso', async () => {
+    const mensaje = 'El estudiante debe tener una fotografía válida y aprobada para ingresar al examen.';
+    api.get.mockImplementation(async (url) => ({
+      data: url === '/examenes' ? [{
+        ...listaExamenesMock[0],
+        asignaciones_ambiente: [{ id_asignacion_ambiente: 12, ambiente: { nombre: 'Aula 12' } }],
+      }] : [],
+    }));
+    api.post
+      .mockResolvedValueOnce({ data: {
+        estudiante: { id: 55, nombres: 'Carlos', apellidos: 'Fernández' },
+        examen: { id: 101 },
+        habilitacion: { id_habilitacion: 75, estado: 'HABILITADO', habilitado: true },
+      } })
+      .mockRejectedValueOnce({ response: { status: 409, data: { code: 'FOTO_OBLIGATORIA', message: mensaje } } });
+
+    render(<ControlIngreso />);
+    const verificar = screen.getByRole('button', { name: /Verificar Estudiante/i });
+    await waitFor(() => expect(verificar).toBeEnabled());
+    fireEvent.change(screen.getByPlaceholderText(/Ej. 1234567/i), { target: { value: '99887766' } });
+    fireEvent.click(verificar);
+    fireEvent.click(await screen.findByRole('button', { name: /Autorizar e Ingresar/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(mensaje);
+    expect(screen.queryByText(/Doble ingreso detectado/i)).not.toBeInTheDocument();
+  });
+
   it('debe mostrar tarjeta de rechazo cuando NO_ASOCIADO llega sin datos del estudiante', async () => {
     const user = userEvent.setup();
     api.post.mockRejectedValueOnce({

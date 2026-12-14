@@ -175,9 +175,7 @@ class VerificacionController extends Controller
             );
 
             return response()->json([
-                'message' => 'El estudiante no pertenece a este examen.',
-                'code'    => CodigoErrorVerificacion::NO_ASOCIADO->value,
-                'error'   => CodigoErrorVerificacion::NO_ASOCIADO->value,
+                ...HabilitacionService::rechazoPertenencia((int) $examen->id_examen),
                 'estudiante' => VerificacionResource::datosEstudiante($estudiante),
             ], 422);
         }
@@ -344,9 +342,7 @@ class VerificacionController extends Controller
             );
 
             return response()->json([
-                'message' => 'El estudiante no pertenece a este examen.',
-                'code'    => CodigoErrorVerificacion::NO_ASOCIADO->value,
-                'error'   => CodigoErrorVerificacion::NO_ASOCIADO->value,
+                ...HabilitacionService::rechazoPertenencia((int) $examen->id_examen),
                 'estudiante' => VerificacionResource::datosEstudiante($estudiante),
             ], 422);
         }
@@ -397,7 +393,8 @@ class VerificacionController extends Controller
         string $metodo,
         AuditService $auditService
     ): ?JsonResponse {
-        $ingresoPrevio = Ingreso::with('asignacionAmbiente.ambiente')
+        $estado = strtoupper(trim((string) $habilitacion->estado));
+        $ingresoPrevio = Ingreso::with(['asignacionAmbiente.ambiente', 'expulsion'])
             ->where('id_habilitacion', $habilitacion->id_habilitacion)
             ->first();
 
@@ -410,26 +407,29 @@ class VerificacionController extends Controller
             ]);
 
             return response()->json([
-                'message' => 'El estudiante ya registró su ingreso a este examen.',
+                'message' => $estado === 'EXPULSADO'
+                    ? 'El estudiante fue expulsado de este examen y no puede volver a ingresar.'
+                    : 'El estudiante ya registró su ingreso a este examen.',
                 'code' => CodigoErrorVerificacion::REINGRESO_NO_PERMITIDO->value,
                 'error' => CodigoErrorVerificacion::REINGRESO_NO_PERMITIDO->value,
+                'estado_habilitacion' => $estado,
                 'estudiante' => VerificacionResource::datosEstudiante($estudiante),
                 'ingreso_previo' => [
                     'fecha_hora' => $ingresoPrevio->fecha_hora?->toIso8601String(),
                     'ambiente' => $ingresoPrevio->asignacionAmbiente?->ambiente?->nombre,
+                    'expulsion' => $ingresoPrevio->expulsion?->only(['motivo', 'fecha_hora']),
                 ],
             ], 409);
         }
 
-        $estado = strtoupper(trim((string) $habilitacion->estado));
         if ($estado === 'HABILITADO') {
             return null;
         }
 
-        $motivo = $habilitacion->motivo
-            ?: ($estado === 'EXPULSADO'
-                ? 'El estudiante fue expulsado de este examen.'
-                : 'El estudiante no se encuentra habilitado para este examen.');
+        $mensaje = $estado === 'EXPULSADO'
+            ? 'El estudiante fue expulsado de este examen y no puede volver a ingresar.'
+            : 'El estudiante no se encuentra habilitado para este examen.';
+        $motivo = $habilitacion->motivo ?: $mensaje;
 
         $this->auditar($auditService, [
             'metodo' => $metodo,
@@ -439,7 +439,7 @@ class VerificacionController extends Controller
         ]);
 
         return response()->json([
-            'message' => $motivo,
+            'message' => $mensaje,
             'code' => CodigoErrorVerificacion::NO_HABILITADO->value,
             'error' => CodigoErrorVerificacion::NO_HABILITADO->value,
             'estado_habilitacion' => $habilitacion->estado,
@@ -676,11 +676,7 @@ class VerificacionController extends Controller
             !$habilitacion
             || (int) $habilitacion->id_examen !== (int) $validated['id_examen']
         ) {
-            return response()->json([
-                'message' => 'El estudiante no pertenece a este examen.',
-                'code'    => CodigoErrorVerificacion::NO_ASOCIADO->value,
-                'error'   => CodigoErrorVerificacion::NO_ASOCIADO->value,
-            ], 422);
+            return response()->json(HabilitacionService::rechazoPertenencia((int) $validated['id_examen']), 422);
         }
 
         $rechazoSala = $this->respuestaSiEstudianteFueraDeSalaControl($request, $habilitacion);

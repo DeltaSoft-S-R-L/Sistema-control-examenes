@@ -180,11 +180,16 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
     const codigo = responseData?.code || responseData?.error;
     console.error("Error en verificación:", err.response?.status, codigo);
 
+    if (responseData?.motivo_rechazo === "EXAMEN_SIN_HABILITADOS") {
+      setResultado(null);
+      setErrorAlerta(responseData.message || "Este examen aún no cuenta con estudiantes habilitados.");
+      dispararAlertaRechazo();
+      return;
+    }
+
     // Mostrar la discrepancia en la tarjeta ámbar.
     if (
-      responseData &&
-      (responseData.code === "AULA_INCORRECTA" ||
-        responseData.code === "AMBIENTE_INCORRECTO")
+      codigo === "AULA_INCORRECTA" || codigo === "AMBIENTE_INCORRECTO"
     ) {
       const aula =
         responseData.ambiente_asignado ||
@@ -216,21 +221,45 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
         documento: documentoConsultado,
         identificador: documentoConsultado,
       };
+      const mensaje = responseData.message || "El estudiante no pertenece a este examen.";
 
       setResultado({
         metodo,
         estudiante: responseData.estudiante ?? estudianteFallback,
         habilitacion: {
           estado: "NO_ASOCIADO",
-          motivo: responseData.message || "El estudiante no pertenece a este examen.",
+          mensaje,
+          motivo: mensaje,
         },
       });
       dispararAlertaRechazo();
       return;
     }
 
-    const msg =
-      responseData?.message || "Estudiante no encontrado en el sistema.";
+    if (["NO_HABILITADO", "REINGRESO_NO_PERMITIDO"].includes(codigo) && responseData.estudiante) {
+      const estado = responseData.estado_habilitacion === "EXPULSADO"
+        ? "EXPULSADO"
+        : codigo === "REINGRESO_NO_PERMITIDO" ? "REINGRESO" : "NO_HABILITADO";
+
+      setResultado({
+        metodo,
+        estudiante: responseData.estudiante,
+        habilitacion: {
+          estado,
+          mensaje: responseData.message,
+          motivo: responseData.motivo || responseData.message,
+          ingreso_previo: responseData.ingreso_previo,
+        },
+      });
+      dispararAlertaRechazo();
+      return;
+    }
+
+    const msg = err.response?.status >= 500
+      ? "El servidor no pudo completar la verificación. Intente nuevamente."
+      : responseData?.message || (err.response
+        ? "No se pudo verificar al estudiante. Intente nuevamente."
+        : "No se pudo conectar con el servidor de verificación. Intente nuevamente.");
 
     setErrorAlerta(msg);
     dispararAlertaRechazo();
@@ -414,9 +443,10 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
       await cargarIngresosSesion();
     } catch (err) {
       const data = err.response?.data || {};
+      const codigo = data.code || data.error;
       if (
-        data.code === "AULA_INCORRECTA" ||
-        data.code === "AMBIENTE_INCORRECTO"
+        codigo === "AULA_INCORRECTA" ||
+        codigo === "AMBIENTE_INCORRECTO"
       ) {
         const aula =
           data.ambiente_asignado ||
@@ -438,8 +468,8 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
       }
 
       if (
-        err.response?.status === 409 ||
-        data.code === "REINGRESO_NO_PERMITIDO"
+        codigo === "REINGRESO_NO_PERMITIDO" ||
+        (!codigo && err.response?.status === 409)
       ) {
         setDobleIngreso({
           mensaje:
@@ -450,8 +480,19 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
         return;
       }
 
-      const msg =
-        data.message || "No se pudo registrar el ingreso. Intente nuevamente.";
+      if (["NO_ASOCIADO", "NO_HABILITADO"].includes(codigo)) {
+        setResultado(null);
+        procesarErrorVerificacion(err);
+        return;
+      }
+
+      if (["FOTO_OBLIGATORIA", "CONTROL_NO_ASIGNADO", "AMBIENTE_NO_CORRESPONDE"].includes(codigo)) {
+        setResultado(null);
+      }
+
+      const msg = err.response?.status >= 500
+        ? "El servidor no pudo registrar el ingreso. Intente nuevamente."
+        : data.message || "No se pudo registrar el ingreso. Intente nuevamente.";
 
       setErrorAlerta(msg);
     } finally {
@@ -504,6 +545,7 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
         hora_inicio: examenVerificado.hora,
       },
       habilitacion,
+      antecedentesDisciplinarios: verificacion.antecedentes_disciplinarios ?? [],
     };
 
     setResultado(resultadoNormalizado);
@@ -824,6 +866,7 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
             <StudentCard
               habilitacion={resultado.habilitacion}
               estudiante={resultado.estudiante}
+              antecedentesDisciplinarios={resultado.antecedentesDisciplinarios}
               fechaHora={
                 resultado.ingreso?.fecha_hora ||
                 resultado.fecha_hora ||

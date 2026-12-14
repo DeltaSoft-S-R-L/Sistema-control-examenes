@@ -34,6 +34,7 @@ export default function Estudiantes() {
   const [estudianteSeleccionado, setEstudianteSeleccionado] = useState(null);
 
   const [mensaje, setMensaje] = useState("");
+  const [errorReenvio, setErrorReenvio] = useState("");
 
   useEffect(() => {
     if (esAdministrador || !usuario.id) return;
@@ -257,6 +258,13 @@ export default function Estudiantes() {
             onClick={() => setMensaje("")}
             aria-label="Cerrar"
           ></button>
+        </div>
+      )}
+
+      {errorReenvio && (
+        <div className="alert alert-danger alert-dismissible" role="alert">
+          {errorReenvio}
+          <button type="button" className="btn-close" onClick={() => setErrorReenvio("")} aria-label="Cerrar error de reenvío" />
         </div>
       )}
 
@@ -507,7 +515,7 @@ export default function Estudiantes() {
 
                       <td className="text-center">
                         {esAdministrador ? (
-                          <div className="d-inline-flex flex-wrap gap-2 justify-content-center">
+                          <div className="d-inline-flex flex-wrap align-items-center gap-2 justify-content-center">
                             <button
                               type="button"
                               className="btn btn-sm btn-outline-primary"
@@ -518,7 +526,7 @@ export default function Estudiantes() {
                               Editar
                             </button>
                             {est.usuario?.id_usuario && est.estado === "ACTIVO" && (
-                              <ReenviarConfirmacion idUsuario={est.usuario.id_usuario} />
+                              <ReenviarConfirmacion idUsuario={est.usuario.id_usuario} onExito={setMensaje} onError={setErrorReenvio} />
                             )}
                           </div>
                         ) : (

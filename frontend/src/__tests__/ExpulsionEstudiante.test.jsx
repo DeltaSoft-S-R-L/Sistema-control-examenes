@@ -14,6 +14,27 @@ const ingreso = { id_ingreso: 21, habilitacion: { estudiante }, expulsion: null 
 describe('flujo de expulsión de estudiante', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('avisa la falta registrada en la tarjeta habilitada y permite confirmar el nuevo ingreso', () => {
+    const antecedente = {
+      id: 35,
+      etiqueta: 'Suplantación de identidad',
+      fecha_hora: '2026-11-16T10:30:00Z',
+    };
+    const { rerender } = render(<StudentCard estudiante={estudiante}
+      habilitacion={{ estado: 'HABILITADO' }}
+      antecedentesDisciplinarios={[antecedente]}
+    />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Expulsión por suplantación de identidad');
+    expect(screen.getByRole('button', { name: /Autorizar e Ingresar/i })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /Eliminar|Borrar/i })).not.toBeInTheDocument();
+
+    rerender(<StudentCard estudiante={estudiante}
+      habilitacion={{ estado: 'NO_HABILITADO' }}
+      antecedentesDisciplinarios={[antecedente]}
+    />);
+    expect(screen.queryByText(/Expulsión por suplantación/i)).not.toBeInTheDocument();
+  });
+
   it('muestra los datos y exige motivo y descripción cuando se elige OTRO', async () => {
     const user = userEvent.setup();
     render(<ModalExpulsionEstudiante isOpen estudiante={estudiante} idExamen={3} idIngreso={21} />);
