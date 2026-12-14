@@ -14,7 +14,7 @@ export function RutaControlIngreso({ metodoInicial }) {
   return <ControlIngreso key={search} busqueda={search} ruta={pathname} metodoInicial={metodoInicial} />;
 }
 
-export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso", metodoInicial = "ci_sis" }) {
+export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso", metodoInicial = "qr" }) {
   const parametros = new URLSearchParams(busqueda);
   const examenSolicitado = parametros.get("examen") ?? parametros.get("id_examen");
   const ambienteSolicitado = parametros.get("ambiente") ?? parametros.get("id_asignacion_ambiente");
@@ -694,6 +694,18 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
             <button
               type="button"
               className={`btn py-2 fw-bold ${
+                metodo === "qr" ? "btn-primary" : "btn-outline-secondary"
+              }`}
+              onClick={() => setMetodo("qr")}
+              disabled={loading || registrando}
+            >
+              <i className="bi bi-qr-code-scan me-2"></i>
+              Escanear QR
+            </button>
+
+            <button
+              type="button"
+              className={`btn py-2 fw-bold ${
                 metodo === "ci_sis" ? "btn-primary" : "btn-outline-secondary"
               }`}
               onClick={() => {
@@ -704,18 +716,6 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
             >
               <i className="bi bi-person-badge me-2"></i>
               C.I. / SIS
-            </button>
-
-            <button
-              type="button"
-              className={`btn py-2 fw-bold ${
-                metodo === "qr" ? "btn-primary" : "btn-outline-secondary"
-              }`}
-              onClick={() => setMetodo("qr")}
-              disabled={loading || registrando}
-            >
-              <i className="bi bi-qr-code-scan me-2"></i>
-              Escanear QR
             </button>
           </div>
           <div className="card-body p-4">
