@@ -171,11 +171,7 @@ class IngresoController extends Controller
         // 3. Validar consistencia de Habilitación y Pertenencia al Examen
         $habilitacion = Habilitacion::with('estudiante.foto')->find($validated['id_habilitacion']);
         if (!$habilitacion || (int) $habilitacion->id_examen !== (int) $validated['id_examen']) {
-            return response()->json([
-                'message' => 'La habilitación no corresponde a este examen.',
-                'code'    => CodigoErrorVerificacion::NO_ASOCIADO->value,
-                'error'   => CodigoErrorVerificacion::NO_ASOCIADO->value,
-            ], 422);
+            return response()->json(HabilitacionService::rechazoPertenencia((int) $validated['id_examen']), 422);
         }
 
         if ($request->user()?->rolCanonico() === 'DOCENTE'
@@ -186,7 +182,8 @@ class IngresoController extends Controller
         }
 
         // 4. Validar estado de HABILITADO
-        if (strtoupper(trim((string) $habilitacion->estado)) !== 'HABILITADO') {
+        $estadoHabilitacion = strtoupper(trim((string) $habilitacion->estado));
+        if ($estadoHabilitacion !== 'HABILITADO') {
             try {
                 IntentoIngreso::create([
                     'id_estudiante'          => $habilitacion->id_estudiante,
@@ -221,9 +218,12 @@ class IngresoController extends Controller
             }
 
             return response()->json([
-                'message' => 'El estudiante no se encuentra habilitado para este examen.',
+                'message' => $estadoHabilitacion === 'EXPULSADO'
+                    ? 'El estudiante fue expulsado de este examen y no puede volver a ingresar.'
+                    : 'El estudiante no se encuentra habilitado para este examen.',
                 'code'    => CodigoErrorVerificacion::NO_HABILITADO->value,
                 'error'   => CodigoErrorVerificacion::NO_HABILITADO->value,
+                'estado_habilitacion' => $estadoHabilitacion,
                 'estudiante' => VerificacionResource::datosEstudiante($habilitacion->estudiante),
             ], 403);
         }
@@ -321,11 +321,17 @@ class IngresoController extends Controller
                     422,
                     'La habilitación no corresponde a este examen.'
                 );
-                abort_unless(
-                    strtoupper(trim((string) $habilitacionActual->estado)) === 'HABILITADO',
-                    403,
-                    'El estudiante ya no está habilitado para ingresar a este examen.'
-                );
+                $estadoActual = strtoupper(trim((string) $habilitacionActual->estado));
+                if ($estadoActual !== 'HABILITADO') {
+                    return response()->json([
+                        'message' => $estadoActual === 'EXPULSADO'
+                            ? 'El estudiante fue expulsado de este examen y no puede volver a ingresar.'
+                            : 'El estudiante ya no está habilitado para ingresar a este examen.',
+                        'code' => CodigoErrorVerificacion::NO_HABILITADO->value,
+                        'error' => CodigoErrorVerificacion::NO_HABILITADO->value,
+                        'estado_habilitacion' => $estadoActual,
+                    ], 403);
+                }
 
                 if (!$habilitacionActual->estudiante?->tieneFotoValida()) {
                     return response()->json([

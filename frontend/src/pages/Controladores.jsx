@@ -221,9 +221,9 @@ export default function Controladores() {
             : personal.map((usuario) => <tr key={usuario.id_usuario}>
               <td>{usuario.nombre} {usuario.apellido}</td><td>{usuario.correo}</td><td>{usuario.username}</td><td>{usuario.asignaciones_controlador_count || 0}</td>
               <td><span className={`badge ${usuario.estado === 'ACTIVO' ? 'text-bg-success' : 'text-bg-secondary'}`}>{usuario.estado}</span></td>
-              <td className="text-end"><div className="d-inline-flex gap-2">
+              <td className="text-end"><div className="d-flex flex-wrap align-items-center justify-content-end gap-2">
                 <button type="button" className="btn btn-sm btn-outline-primary" disabled={guardando} onClick={() => comenzarEdicion(usuario)}>Editar</button>
-                {usuario.estado === 'ACTIVO' && <ReenviarConfirmacion idUsuario={usuario.id_usuario} />}
+                {usuario.estado === 'ACTIVO' && <ReenviarConfirmacion idUsuario={usuario.id_usuario} onExito={setMensaje} onError={setError} />}
                 <button type="button" className="btn btn-sm btn-outline-secondary" disabled={guardando} onClick={() => cambiarEstado(usuario)}>{usuario.estado === 'ACTIVO' ? 'Desactivar' : 'Activar'}</button>
                 <button type="button" className="btn btn-sm btn-outline-danger" disabled={guardando} onClick={() => retirar(usuario)}>Retirar</button>
               </div></td>

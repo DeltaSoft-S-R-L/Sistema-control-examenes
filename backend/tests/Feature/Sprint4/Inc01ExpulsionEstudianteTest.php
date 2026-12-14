@@ -7,18 +7,23 @@ namespace Tests\Feature\Sprint4;
 use App\Models\Ambiente;
 use App\Models\AsignacionAmbiente;
 use App\Models\Asignatura;
+use App\Models\AuditLog;
 use App\Models\Carrera;
 use App\Models\Estudiante;
 use App\Models\Examen;
 use App\Models\Expulsion;
 use App\Models\Facultad;
 use App\Models\Habilitacion;
+use App\Models\Incidencia;
 use App\Models\Ingreso;
+use App\Models\Permiso;
 use App\Models\Rol;
 use App\Models\Usuario;
 use App\Services\HabilitacionService;
+use App\Services\QrTokenService;
 use App\Utilities\PasswordHasher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class Inc01ExpulsionEstudianteTest extends TestCase
@@ -71,6 +76,15 @@ class Inc01ExpulsionEstudianteTest extends TestCase
         $this->assertDatabaseHas('habilitacion', ['id_habilitacion' => $this->habilitacion->id_habilitacion, 'estado' => 'EXPULSADO']);
         $this->assertDatabaseHas('audit_logs', ['accion' => 'REGISTRO_EXPULSION_ESTUDIANTE']);
         self::assertSame('EXPULSADO', HabilitacionService::verificarHabilitacion($this->estudiante, $this->examen)['estado']);
+
+        $this->conToken()->postJson('/api/verificaciones/documento', [
+            'tipo' => 'CI',
+            'valor' => $this->estudiante->ci,
+            'examen_id' => $this->examen->id_examen,
+        ])->assertConflict()
+            ->assertJsonPath('estado_habilitacion', 'EXPULSADO')
+            ->assertJsonPath('message', 'El estudiante fue expulsado de este examen y no puede volver a ingresar.')
+            ->assertJsonPath('ingreso_previo.expulsion.motivo', 'INTENTO_COPIA');
     }
 
     public function test_rechaza_falta_de_ingreso_motivo_invalido_y_otro_sin_detalle(): void
@@ -94,6 +108,90 @@ class Inc01ExpulsionEstudianteTest extends TestCase
     {
         $this->conToken()->postJson("/api/examenes/{$this->examen->id_examen}/expulsiones", ['id_ingreso' => $this->ingreso->id_ingreso, 'motivo' => 'OTRO', 'descripcion' => 'Observación detallada'])->assertCreated();
         $this->conToken()->getJson("/api/ingresos?id_examen={$this->examen->id_examen}")->assertOk()->assertJsonPath('data.0.estado', 'EXPULSADO')->assertJsonPath('data.0.expulsion.descripcion', 'Observación detallada');
+    }
+
+    public function test_el_antecedente_aparece_en_otro_examen_y_sobrevive_a_la_baja_de_la_incidencia(): void
+    {
+        $permiso = Permiso::firstOrCreate(['nombre' => 'REGISTRAR_INCIDENCIAS']);
+        $this->operador->rol->permisos()->syncWithoutDetaching([$permiso->id_permiso]);
+        $detalle = 'Ingresó apuntes prohibidos al examen.';
+        $this->conToken()->postJson("/api/examenes/{$this->examen->id_examen}/expulsiones", [
+            'id_ingreso' => $this->ingreso->id_ingreso,
+            'motivo' => 'OTRO',
+            'descripcion' => $detalle,
+        ])->assertCreated();
+
+        $incidencia = Incidencia::where('tipo', 'OTRO')->sole();
+        $this->conToken()->deleteJson("/api/incidencias/{$incidencia->id_incidencia}")->assertOk();
+        AuditLog::create([
+            'accion' => 'REGISTRO_EXPULSION_ESTUDIANTE',
+            'entidad' => 'expulsion',
+            'id_registro' => '1000',
+            'fecha_hora' => now()->subDay(),
+            'informacion' => ['id_estudiante' => (string) $this->estudiante->id_estudiante, 'motivo' => 'INTENTO_COPIA'],
+        ]);
+
+        $siguiente = $this->examen->replicate();
+        $siguiente->fecha = '2026-11-27';
+        $siguiente->save();
+        $sala = $this->asignarControladorDePrueba($this->operador, $siguiente);
+        Habilitacion::create([
+            'id_examen' => $siguiente->id_examen,
+            'id_estudiante' => $this->estudiante->id_estudiante,
+            'id_asignacion_ambiente' => $sala->id_asignacion_ambiente,
+            'estado' => 'HABILITADO',
+        ]);
+
+        $documento = [
+            'examen_id' => $siguiente->id_examen,
+            'tipo' => 'CI',
+            'valor' => $this->estudiante->ci,
+        ];
+        $this->conToken()->postJson('/api/verificaciones/documento', $documento)
+            ->assertConflict()->assertJsonPath('code', 'FOTO_OBLIGATORIA')
+            ->assertJsonMissingPath('antecedentes_disciplinarios');
+
+        $this->crearFotoAprobadaParaEstudiante($this->estudiante);
+        $qr = app(QrTokenService::class)->generarToken($this->estudiante->id_estudiante);
+        $this->conToken()->postJson('/api/verificaciones/qr', ['examen_id' => $siguiente->id_examen, 'token' => $qr])
+            ->assertOk()->assertJsonPath('habilitacion.habilitado', true)
+            ->assertJsonCount(2, 'antecedentes_disciplinarios')
+            ->assertJsonPath('antecedentes_disciplinarios.0.detalle', $detalle)
+            ->assertJsonPath('antecedentes_disciplinarios.1.etiqueta', 'Intento de copia o fraude académico');
+
+        $rolDocente = Rol::firstOrCreate(['nombre' => 'DOCENTE']);
+        $docente = Usuario::create([
+            'nombre' => 'Docente', 'apellido' => 'Prueba', 'correo' => 'docente.expulsion@test.bo',
+            'username' => 'docente_expulsion', 'password_hash' => PasswordHasher::hash('Clave123!'),
+            'id_rol' => $rolDocente->id_rol, 'estado' => 'ACTIVO',
+        ]);
+        DB::table('carrera_asignatura')->insert([
+            'id_carrera' => $this->estudiante->id_carrera,
+            'id_asignatura' => $siguiente->id_asignatura,
+        ]);
+        DB::table('docente_asignatura')->insert([
+            'id_usuario' => $docente->id_usuario,
+            'id_carrera' => $this->estudiante->id_carrera,
+            'id_asignatura' => $siguiente->id_asignatura,
+        ]);
+        $this->app['auth']->forgetGuards();
+        $this->withToken($docente->createToken('docente')->plainTextToken)
+            ->postJson('/api/verificaciones/documento', $documento)
+            ->assertOk()->assertJsonPath('antecedentes_disciplinarios.0.detalle', $detalle);
+
+        $rolAdmin = Rol::firstOrCreate(['nombre' => 'ADMINISTRADOR']);
+        $permisoEstudiantes = Permiso::firstOrCreate(['nombre' => 'GESTIONAR_ESTUDIANTES']);
+        $rolAdmin->permisos()->syncWithoutDetaching([$permisoEstudiantes->id_permiso]);
+        $admin = $docente->replicate()->fill([
+            'correo' => 'admin.expulsion@test.bo',
+            'username' => 'admin_expulsion',
+            'id_rol' => $rolAdmin->id_rol,
+        ]);
+        $admin->save();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($admin->createToken('administrador')->plainTextToken)
+            ->deleteJson("/api/estudiantes/{$this->estudiante->id_estudiante}")
+            ->assertConflict();
     }
 
     public function test_requiere_autenticacion_y_rol_autorizado(): void

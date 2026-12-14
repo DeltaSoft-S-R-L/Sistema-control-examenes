@@ -208,6 +208,52 @@ class Ver03IntentoExamenAjenoTest extends TestCase
         $this->assertSame($conteoIntentosPrevio, IntentoIngreso::count());
     }
 
+    public function test_distingue_un_examen_vacio_o_sin_habilitados_del_estudiante_ajeno(): void
+    {
+        $examen = $this->examenA->replicate();
+        $examen->nombre = 'Examen sin nómina';
+        $examen->save();
+        $asignacion = $this->asignarControladorDePrueba($this->controlUser, $examen);
+        $this->withToken($this->controlToken);
+        $idExamen = $examen->id_examen;
+        $mensaje = 'Este examen aún no cuenta con estudiantes habilitados.';
+
+        $this->postJson('/api/verificaciones/qr', [
+            'token' => $this->qrTokenEstudianteB,
+            'examen_id' => $idExamen,
+        ])->assertUnprocessable()
+            ->assertJsonPath('code', 'NO_ASOCIADO')
+            ->assertJsonPath('motivo_rechazo', 'EXAMEN_SIN_HABILITADOS')
+            ->assertJsonPath('message', $mensaje);
+
+        Habilitacion::create([
+            'id_estudiante' => $this->estudianteEnExamenA->id_estudiante,
+            'id_examen' => $idExamen,
+            'estado' => 'NO_HABILITADO',
+            'motivo_tipo' => 'OTRO',
+            'motivo_detalle' => 'Debe presentar su documentación.',
+        ]);
+
+        $this->postJson('/api/verificaciones/documento', [
+            'tipo' => 'SIS',
+            'valor' => $this->estudianteEnExamenB->codigo_universitario,
+            'examen_id' => $idExamen,
+        ])->assertUnprocessable()->assertJsonPath('message', $mensaje);
+
+        $this->postJson('/api/verificaciones/documento', [
+            'tipo' => 'CI',
+            'valor' => $this->estudianteEnExamenA->ci,
+            'examen_id' => $idExamen,
+        ])->assertForbidden()->assertJsonPath('code', 'NO_HABILITADO')
+            ->assertJsonPath('motivo', 'Debe presentar su documentación.');
+
+        $this->postJson('/api/verificaciones/ambiente', [
+            'id_examen' => $idExamen,
+            'id_asignacion_ambiente' => $asignacion->id_asignacion_ambiente,
+            'id_estudiante' => $this->estudianteEnExamenB->id_estudiante,
+        ])->assertUnprocessable()->assertJsonPath('message', $mensaje);
+    }
+
     /**
      * Caso 2 (QR): Estudiante válido intenta ingresar a un examen al que NO está habilitado
      * -> Respuesta HTTP 422 con código NO_ASOCIADO,

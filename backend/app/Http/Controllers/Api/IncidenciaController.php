@@ -175,7 +175,13 @@ class IncidenciaController extends Controller
                     AccionAuditoria::REGISTRO_EXPULSION_ESTUDIANTE,
                     'expulsion',
                     $expulsion->id_expulsion,
-                    ['id_estudiante' => $habilitacion->id_estudiante, 'id_examen' => $idExamen, 'id_ingreso' => $ingreso->id_ingreso, 'motivo' => $motivo->value],
+                    [
+                        'id_estudiante' => $habilitacion->id_estudiante,
+                        'id_examen' => $idExamen,
+                        'id_ingreso' => $ingreso->id_ingreso,
+                        'motivo' => $motivo->value,
+                        'descripcion' => $data['descripcion'] ?? null,
+                    ],
                     $idUsuario
                 );
                 return ['expulsion' => $expulsion, 'ingreso' => $ingreso];

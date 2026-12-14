@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\CodigoErrorVerificacion;
 use App\Models\Estudiante;
 use App\Models\Examen;
 use App\Models\Habilitacion;
@@ -11,6 +12,26 @@ use App\Models\AuditLog;
 
 class HabilitacionService
 {
+    public static function rechazoPertenencia(int $idExamen): array
+    {
+        $tieneHabilitados = Habilitacion::where('id_examen', $idExamen)
+            ->where('estado', 'HABILITADO')
+            ->exists();
+
+        $rechazo = [
+            'message' => 'El estudiante no pertenece a este examen.',
+            'code' => CodigoErrorVerificacion::NO_ASOCIADO->value,
+            'error' => CodigoErrorVerificacion::NO_ASOCIADO->value,
+        ];
+
+        if (!$tieneHabilitados) {
+            $rechazo['message'] = 'Este examen aún no cuenta con estudiantes habilitados.';
+            $rechazo['motivo_rechazo'] = CodigoErrorVerificacion::EXAMEN_SIN_HABILITADOS->value;
+        }
+
+        return $rechazo;
+    }
+
     /**
      * Consulta el estado de habilitación de un estudiante para una sesión de examen específica.
      *

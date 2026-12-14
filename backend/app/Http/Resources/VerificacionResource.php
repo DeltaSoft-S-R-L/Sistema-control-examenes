@@ -6,6 +6,7 @@ use App\Models\Estudiante;
 use App\Models\Examen;
 use App\Services\EstudianteFotoService;
 use App\Services\HabilitacionService;
+use App\Services\HistorialDisciplinarioService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Arr;
@@ -62,6 +63,11 @@ class VerificacionResource extends JsonResource
             $this->estudiante,
             $this->examen
         );
+        $antecedentes = $habilitacion['habilitado']
+            && in_array($request->user()?->rolCanonico(), ['DOCENTE', 'CONTROL_INGRESO'], true)
+            ? HistorialDisciplinarioService::antecedentes((int) $this->estudiante->getKey())
+            : [];
+
         return [
             'metodo' => $this->metodo,
             'estudiante' => Arr::only(self::datosEstudiante($this->estudiante), [
@@ -74,6 +80,7 @@ class VerificacionResource extends JsonResource
                 'hora'       => (string) $this->examen->hora_inicio,
             ],
             'habilitacion' => $habilitacion,
+            'antecedentes_disciplinarios' => $this->when($antecedentes !== [], $antecedentes),
         ];
     }
 

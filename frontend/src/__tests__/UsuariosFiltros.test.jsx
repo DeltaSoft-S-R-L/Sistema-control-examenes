@@ -1,14 +1,14 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }));
+const { mockGet, mockPost } = vi.hoisted(() => ({ mockGet: vi.fn(), mockPost: vi.fn() }));
 
 vi.mock('../services/api', () => ({
   default: {
     get: mockGet,
-    post: vi.fn(),
+    post: mockPost,
     put: vi.fn(),
     delete: vi.fn(),
   },
@@ -19,6 +19,7 @@ import Usuarios from '../pages/Usuarios';
 describe('filtros académicos de usuarios', () => {
   beforeEach(() => {
     mockGet.mockReset();
+    mockPost.mockReset();
     mockGet.mockImplementation((path, config) => {
       if (path === '/roles') {
         return Promise.resolve({ data: [
@@ -44,6 +45,28 @@ describe('filtros académicos de usuarios', () => {
   });
 
   afterEach(() => cleanup());
+
+  it('muestra un icono accesible para reenviar y mantiene el aviso fuera de las acciones', async () => {
+    const cargar = mockGet.getMockImplementation();
+    mockGet.mockImplementation((path, config) => path.startsWith('/usuarios?')
+      ? Promise.resolve({ data: { last_page: 1, total: 1, data: [{
+        id_usuario: 7, nombre: 'Ana', apellido: 'Docente', correo: 'docente@example.test',
+        username: 'ana', rol: { nombre: 'DOCENTE' }, estado: 'ACTIVO',
+      }] } })
+      : cargar(path, config));
+    mockPost.mockResolvedValue({ data: { message: 'Confirmación reenviada.' } });
+
+    render(<MemoryRouter><Usuarios /></MemoryRouter>);
+    const acciones = await screen.findByRole('group', { name: 'Acciones del usuario' });
+    const reenviar = within(acciones).getByRole('button', { name: 'Reenviar confirmación' });
+    expect(reenviar).toHaveTextContent(/^$/);
+    expect(within(acciones).getAllByRole('button')).toHaveLength(6);
+
+    fireEvent.click(reenviar);
+    const aviso = await screen.findByText('Confirmación reenviada.');
+    expect(acciones).not.toContainElement(aviso);
+    expect(mockPost).toHaveBeenCalledWith('/cuentas/7/reenviar-confirmacion');
+  });
 
   it.each(['2', '3'])('envía los filtros académicos y de búsqueda para el rol %s', async (rol) => {
     render(<MemoryRouter><Usuarios /></MemoryRouter>);

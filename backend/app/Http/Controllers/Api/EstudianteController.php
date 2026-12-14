@@ -9,6 +9,7 @@ use App\Models\Estudiante;
 use App\Services\QrTokenService;
 use App\Services\CuentaEstudianteService;
 use App\Services\ImportadorEstudiantesCsvService;
+use App\Services\HistorialDisciplinarioService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -517,6 +518,12 @@ public function destroy(Request $request, string $id)
 
     DB::transaction(function () use ($id) {
         $estudiante = Estudiante::query()->lockForUpdate()->findOrFail($id);
+        abort_if(
+            HistorialDisciplinarioService::tieneAntecedentes((int) $estudiante->getKey()),
+            409,
+            'El estudiante tiene antecedentes disciplinarios y su ficha no se puede eliminar desde la aplicación.'
+        );
+
         $cuenta = $estudiante->usuario()
             ->whereHas('rol', fn ($rol) => $rol->where('nombre', 'ESTUDIANTE'))
             ->lockForUpdate()

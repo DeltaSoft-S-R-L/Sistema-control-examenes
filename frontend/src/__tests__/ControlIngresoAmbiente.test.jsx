@@ -163,7 +163,7 @@ describe('Issue #240: alcance del personal de control en puerta', () => {
       <VerificacionMovil />
     </MemoryRouter>);
     await screen.findByRole('option', { name: 'Aula C' });
-    expect(screen.getByRole('button', { name: /activar cámara del celular/i })).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: /activar cámara del celular/i })).toBeEnabled());
     expect(screen.queryByRole('option', { name: 'Aula A' })).toBeNull();
     vista.unmount();
 
