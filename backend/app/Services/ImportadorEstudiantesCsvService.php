@@ -255,11 +255,41 @@ class ImportadorEstudiantesCsvService
             array_pop($encabezados);
         }
 
-        if ($encabezados !== self::COLUMNAS) {
+        $columnasAbreviadas = array_slice(self::COLUMNAS, 0, 6);
+        $formatoAbreviado = $rol === 'DOCENTE' && $encabezados === $columnasAbreviadas;
+        if ($encabezados !== self::COLUMNAS && !$formatoAbreviado) {
             fclose($handle);
             return $this->error('El formato del archivo CSV no es válido.', 422, [
                 'columnas_esperadas' => self::COLUMNAS,
             ]);
+        }
+
+        $datosDestino = [];
+        if ($formatoAbreviado) {
+            $carrerasAutorizadas = DB::table('docente_asignatura as da')
+                ->join('carrera_asignatura as ca', function ($join) {
+                    $join->on('ca.id_carrera', '=', 'da.id_carrera')
+                        ->on('ca.id_asignatura', '=', 'da.id_asignatura');
+                })
+                ->join('carrera as c', 'c.id_carrera', '=', 'ca.id_carrera')
+                ->where('da.id_usuario', $usuario->id_usuario)
+                ->where('da.id_asignatura', $idAsignaturaDestino)
+                ->distinct()
+                ->limit(2)
+                ->pluck('c.codigo');
+
+            if ($carrerasAutorizadas->count() !== 1) {
+                fclose($handle);
+                return $this->error(
+                    'No se puede determinar una única carrera para la materia seleccionada. Usa el CSV completo con carrera y asignaturas.',
+                    422
+                );
+            }
+
+            $datosDestino = [
+                'carrera' => $carrerasAutorizadas->sole(),
+                'asignaturas' => Asignatura::findOrFail($idAsignaturaDestino)->codigo,
+            ];
         }
 
         $filas = [];
@@ -275,7 +305,7 @@ class ImportadorEstudiantesCsvService
                 continue;
             }
 
-            if (count($valores) !== count(self::COLUMNAS)) {
+            if (count($valores) !== count($encabezados)) {
                 $filas[] = $this->filaError($numeroFila, 'La cantidad de columnas no es válida.');
                 continue;
             }
@@ -287,7 +317,7 @@ class ImportadorEstudiantesCsvService
                 }
                 return $valor;
             }, $valores);
-            $datos = array_combine(self::COLUMNAS, $valores);
+            $datos = array_combine($encabezados, $valores) + $datosDestino;
             $datos['estado'] = strtoupper($datos['estado']);
 
             $validator = Validator::make($datos, [

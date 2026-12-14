@@ -387,7 +387,17 @@ export default function ImportarEstudiantesModal({
                         estudiante@universidad.edu.
                       </p>
 
-                      <p className="text-muted small mb-0">
+                      {esDocente && (
+                        <>
+                          <p className="text-muted small mb-2">
+                            Si la materia de destino tiene una sola carrera asignada a tu cuenta,
+                            puedes usar este encabezado corto. El sistema completa la carrera y la materia.
+                          </p>
+                          <code className="small">ci,codigo_universitario,nombre,apellido,correo,estado</code>
+                        </>
+                      )}
+
+                      <p className="text-muted small mt-2 mb-0">
                         En carrera ingrese el código de la carrera, por ejemplo
                         SIS. En asignaturas ingrese los códigos de las materias
                         que correspondan a esa carrera, separados por | cuando
