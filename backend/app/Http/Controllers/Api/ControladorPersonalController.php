@@ -22,45 +22,7 @@ class ControladorPersonalController extends Controller
 
         $query = Usuario::query()
             ->with('rol')
-            ->with(['asignacionesControlador' => function ($asignaciones) use ($request, $esAdministrador) {
-                $asignaciones
-                    ->whereNotNull('id_asignacion_ambiente')
-                    ->whereHas('asignacionAmbiente', function ($ambiente) {
-                        $ambiente->whereColumn('asignacion_ambiente.id_examen', 'controlador_examen.id_examen');
-                    });
-
-                if (!$esAdministrador) {
-                    $asignaciones->whereHas('examen', function ($examen) use ($request) {
-                        $examen->whereIn('id_asignatura', function ($materias) use ($request) {
-                            $materias->select('id_asignatura')
-                                ->from('docente_asignatura')
-                                ->where('id_usuario', $request->user()->id_usuario);
-                        });
-                    });
-                }
-
-                $asignaciones->with([
-                    'examen.asignatura:id_asignatura,nombre',
-                    'asignacionAmbiente.ambiente:id_ambiente,nombre,codigo',
-                ]);
-            }])
-            ->withCount(['asignacionesControlador as asignaciones_controlador_count' => function ($asignaciones) use ($request, $esAdministrador) {
-                $asignaciones
-                    ->whereNotNull('id_asignacion_ambiente')
-                    ->whereHas('asignacionAmbiente', function ($ambiente) {
-                        $ambiente->whereColumn('asignacion_ambiente.id_examen', 'controlador_examen.id_examen');
-                    });
-
-                if (!$esAdministrador) {
-                    $asignaciones->whereHas('examen', function ($examen) use ($request) {
-                        $examen->whereIn('id_asignatura', function ($materias) use ($request) {
-                            $materias->select('id_asignatura')
-                                ->from('docente_asignatura')
-                                ->where('id_usuario', $request->user()->id_usuario);
-                        });
-                    });
-                }
-            }])
+            ->withCount('asignacionesControlador')
             ->whereHas('rol', fn ($rol) => $rol->where('nombre', 'CONTROL_INGRESO'))
             ->orderBy('apellido')
             ->orderBy('nombre');
@@ -162,22 +124,7 @@ class ControladorPersonalController extends Controller
             }
         }
 
-        return response()->json(['usuario' => $controlador->fresh(['rol'])->loadCount([
-            'asignacionesControlador as asignaciones_controlador_count' => function ($asignaciones) use ($request) {
-                $asignaciones
-                    ->whereNotNull('id_asignacion_ambiente')
-                    ->whereHas('asignacionAmbiente', function ($ambiente) {
-                        $ambiente->whereColumn('asignacion_ambiente.id_examen', 'controlador_examen.id_examen');
-                    })
-                    ->whereHas('examen', function ($examen) use ($request) {
-                        $examen->whereIn('id_asignatura', function ($materias) use ($request) {
-                            $materias->select('id_asignatura')
-                                ->from('docente_asignatura')
-                                ->where('id_usuario', $request->user()->id_usuario);
-                        });
-                    });
-            },
-        ])]);
+        return response()->json(['usuario' => $controlador->fresh(['rol'])->loadCount('asignacionesControlador')]);
     }
 
     public function destroy(Request $request, int $id): JsonResponse
