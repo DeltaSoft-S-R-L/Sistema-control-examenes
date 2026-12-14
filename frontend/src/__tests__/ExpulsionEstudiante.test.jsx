@@ -9,7 +9,7 @@ import IngresosSesion from '../components/incidencias/IngresosSesion';
 vi.mock('../services/api', () => ({ default: { post: vi.fn() } }));
 
 const estudiante = { id_estudiante: 8, nombre: 'Ana', apellido: 'Pérez', ci: '12345', codigo_universitario: '20240001' };
-const ingreso = { id_ingreso: 21, habilitacion: { estudiante }, expulsion: null };
+const ingreso = { id_ingreso: 21, estado: 'EN_SALA', habilitacion: { estudiante }, expulsion: null };
 
 describe('flujo de expulsión de estudiante', () => {
   beforeEach(() => vi.clearAllMocks());

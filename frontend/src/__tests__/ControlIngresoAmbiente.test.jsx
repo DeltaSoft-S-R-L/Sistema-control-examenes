@@ -60,7 +60,7 @@ describe('HU-179: tarjeta ámbar por discrepancia de aula', () => {
         ambiente_asignado: { nombre: 'Laboratorio 3', bloque: 'B', piso: '2' },
       } } });
 
-    render(<ControlIngreso />);
+    render(<ControlIngreso metodoInicial="ci_sis" />);
     await user.type(await screen.findByPlaceholderText(/Ej. 1234567/i), '1234567');
     await user.click(screen.getByRole('button', { name: /Verificar Estudiante/i }));
 
@@ -129,7 +129,7 @@ describe('Issue #240: alcance del personal de control en puerta', () => {
     expect(ambiente).toHaveValue('20');
     expect(ambiente.options).toHaveLength(1);
     expect(screen.queryByRole('option', { name: 'Aula A' })).toBeNull();
-    expect(screen.getByRole('button', { name: /verificar estudiante/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /activar cámara del celular/i })).toBeEnabled();
   });
 
   it.each([
@@ -149,12 +149,13 @@ describe('Issue #240: alcance del personal de control en puerta', () => {
       <RutaControlIngreso />
     </MemoryRouter>);
 
-    expect(screen.getByRole('button', { name: /verificar estudiante/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /activar cámara del celular/i })).toBeDisabled();
     await screen.findByRole('option', { name: 'Aula C' });
     expect(screen.getByRole('combobox', { name: /sesión de examen/i })).toHaveValue('2');
     expect(screen.getByRole('combobox', { name: /ambiente asignado/i })).toHaveValue('20');
     await waitFor(() => {
-      expect(api.get.mock.calls.map(([ruta]) => ruta)).toEqual(['/examenes', '/ingresos?id_examen=2']);
+      expect(api.get).toHaveBeenCalledWith('/habilitaciones', { params: { id_examen: '2', per_page: 1000 } });
+      expect(api.get.mock.calls.map(([ruta]) => ruta).sort()).toEqual(['/examenes', '/habilitaciones', '/ingresos?id_examen=2']);
     });
   });
 

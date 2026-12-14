@@ -66,7 +66,7 @@ export default function DashboardEstudiante() {
       boxShadow: "0 4px 14px rgba(15, 23, 42, 0.04)",
     },
     encabezado: {
-      background: "linear-gradient(120deg, #0d6efd, #3d8bfd)",
+      background: "linear-gradient(120deg, var(--cg-navy-dark), var(--cg-navy))",
       color: "#ffffff",
       borderRadius: "18px",
       padding: "32px",
@@ -196,7 +196,7 @@ export default function DashboardEstudiante() {
             flexWrap: "wrap",
             gap: "12px",
             marginBottom: "24px",
-            background: "#0D6EFD",
+            background: "var(--cg-navy)",
             padding: "20px 24px",
             borderRadius: "12px",
             color: "#ffffff",

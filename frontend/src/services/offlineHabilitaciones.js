@@ -39,29 +39,42 @@ export async function guardarIngresoOffline(ingreso) {
   return guardarDecisionOffline({ ...ingreso, tipo_offline: 'INGRESO' });
 }
 
+// La caché es opcional. Las decisiones e ingresos pendientes sí deben
+// propagar los errores de persistencia para no dar por guardada una acción.
+async function usarCache(operacion) {
+  let db;
+  try {
+    if (!window.indexedDB) return null;
+    db = await abrirBase();
+    return await operacion(db);
+  } catch (error) {
+    console.warn('Caché local no disponible:', error);
+    return null;
+  } finally {
+    db?.close();
+  }
+}
+
 export async function guardarCacheOffline(clave, datos) {
-  const db = await abrirBase();
-  await new Promise((resolve, reject) => {
-    const request = db.transaction(DB_STORE, 'readwrite').objectStore(DB_STORE).put({
+  return usarCache((db) => new Promise((resolve, reject) => {
+    const transaction = db.transaction(DB_STORE, 'readwrite');
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+    transaction.objectStore(DB_STORE).put({
       client_id: `cache:${clave}`,
       estado_sincronizacion: 'CACHE',
       datos,
       actualizado_en: new Date().toISOString(),
     });
-    request.onsuccess = resolve;
-    request.onerror = () => reject(request.error);
-  });
-  db.close();
+  }));
 }
 
 export async function leerCacheOffline(clave) {
-  const db = await abrirBase();
-  const entrada = await new Promise((resolve, reject) => {
+  const entrada = await usarCache((db) => new Promise((resolve, reject) => {
     const request = db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).get(`cache:${clave}`);
     request.onsuccess = () => resolve(request.result || null);
     request.onerror = () => reject(request.error);
-  });
-  db.close();
+  }));
   return entrada?.datos ?? null;
 }
 
