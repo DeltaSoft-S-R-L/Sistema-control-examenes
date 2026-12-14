@@ -73,10 +73,12 @@ docker compose up -d
    3. `03_triggers.sql`
    4. `04_seed.sql`
 
-Si actualizas una base existente creada con una versión anterior y la consulta de ambientes falla al marcar un aula como ocupada, aplica desde `backend/` la migración correspondiente:
+Después de cargar los scripts, registra el esquema existente y ejecuta las migraciones pendientes desde `backend/`:
 ```bash
-php artisan migrate --path=database/migrations/2026_12_13_000001_allow_occupied_ambiente_estado.php
+php artisan db:baseline-sql
+php artisan migrate
 ```
+El primer comando reconoce las tablas y columnas que ya crean los scripts SQL, para que Laravel no intente recrearlas. En una base vacía no registra nada y `migrate` ejecuta todas las migraciones.
 
 ---
 
