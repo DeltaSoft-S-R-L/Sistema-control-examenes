@@ -8,6 +8,7 @@ import QrScanner from "../components/qr/QrScanner";
 import ModalAmbienteIncorrecto from "../components/habilitaciones/ModalAmbienteIncorrecto";
 import IngresosSesion from "../components/incidencias/IngresosSesion";
 import { getUsuario, ROLES } from "../utils/auth";
+import { eliminarDecisionesOffline, guardarCacheOffline, leerCacheOffline, guardarIngresoOffline, listarIngresosOffline } from "../services/offlineHabilitaciones";
 
 export function RutaControlIngreso({ metodoInicial }) {
   const { pathname, search } = useLocation();
@@ -52,6 +53,9 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
   const [ingresoRegistrado, setIngresoRegistrado] = useState(false);
   const [dobleIngreso, setDobleIngreso] = useState(null);
   const [ingresosSesion, setIngresosSesion] = useState([]);
+  const [habilitacionesOffline, setHabilitacionesOffline] = useState([]);
+  const [ingresosPendientes, setIngresosPendientes] = useState(0);
+  const [verificacionLocal, setVerificacionLocal] = useState(false);
 
   // Cámara para QR en celular
   const [camaraActiva, setCamaraActiva] = useState(false);
@@ -83,13 +87,63 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
       const response = await api.get(`/ingresos?id_examen=${examenSeleccionado}`);
       const data = response.data?.data || response.data || [];
       setIngresosSesion(Array.isArray(data) ? data : []);
+      await guardarCacheOffline(`${getUsuario()?.id_usuario}:ingresos:${examenSeleccionado}`, Array.isArray(data) ? data : []);
     } catch (error) {
       console.error("No se pudieron cargar los ingresos del examen:", error);
-      setIngresosSesion([]);
+      const cache = await leerCacheOffline(`${getUsuario()?.id_usuario}:ingresos:${examenSeleccionado}`);
+      setIngresosSesion(Array.isArray(cache) ? cache : []);
     }
   };
 
   useEffect(() => { cargarIngresosSesion(); }, [examenSeleccionado]);
+
+  useEffect(() => {
+    if (!examenSeleccionado) { setHabilitacionesOffline([]); return; }
+    let activa = true;
+    const clave = `${getUsuario()?.id_usuario}:habilitaciones:${JSON.stringify(Number(examenSeleccionado))}`;
+    api.get('/habilitaciones', { params: { id_examen: examenSeleccionado, per_page: 1000 } })
+      .then(async ({ data }) => {
+        const filas = data.data || data || [];
+        if (!activa) return;
+        setHabilitacionesOffline(filas);
+        await guardarCacheOffline(clave, filas);
+      })
+      .catch(async () => {
+        const cache = await leerCacheOffline(clave);
+        if (activa && cache) setHabilitacionesOffline(cache);
+      });
+    return () => { activa = false; };
+  }, [examenSeleccionado]);
+
+  const sincronizarIngresosOffline = async () => {
+    const pendientes = await listarIngresosOffline(getUsuario()?.id_usuario);
+    setIngresosPendientes(pendientes.length);
+    for (const ingreso of pendientes) {
+      try {
+        const { data } = await api.post('/ingresos/confirmar', {
+          id_examen: ingreso.id_examen,
+          id_habilitacion: ingreso.id_habilitacion,
+          id_asignacion_ambiente: ingreso.id_asignacion_ambiente,
+        });
+        await eliminarDecisionesOffline([ingreso.client_id]);
+        const guardado = data.data || data;
+        setIngresosSesion((actuales) => actuales.map((fila) => fila.id_offline === ingreso.client_id
+          ? { ...fila, ...guardado, estado: 'EN_SALA', id_offline: undefined }
+          : fila));
+      } catch (error) {
+        if (!navigator.onLine) break;
+        console.error('No se pudo sincronizar un ingreso offline:', error);
+      }
+    }
+    setIngresosPendientes((await listarIngresosOffline(getUsuario()?.id_usuario)).length);
+  };
+
+  useEffect(() => {
+    const online = () => sincronizarIngresosOffline().catch((error) => console.error(error));
+    window.addEventListener('online', online);
+    sincronizarIngresosOffline().catch((error) => console.error(error));
+    return () => window.removeEventListener('online', online);
+  }, []);
 
   // Cargar exámenes
   useEffect(() => {
@@ -124,6 +178,7 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
       );
 
       setExamenes(lista);
+      await guardarCacheOffline(`${getUsuario()?.id_usuario}:examenes-control`, lista);
 
       if (examenInicial) {
         setExamenSeleccionado(String(examenInicial.id_examen));
@@ -132,7 +187,12 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
       }
     } catch (err) {
       console.error("Error al cargar exámenes:", err);
-      setErrorAlerta("No se pudieron cargar los exámenes programados.");
+      const cache = await leerCacheOffline(`${getUsuario()?.id_usuario}:examenes-control`);
+      if (cache) {
+        const examenInicial = cache.find((examen) => String(examen.id_examen) === String(examenSolicitado || cache[0]?.id_examen));
+        setExamenes(cache);
+        if (examenInicial) setExamenSeleccionado(String(examenInicial.id_examen));
+      } else setErrorAlerta("No hay exámenes guardados en este dispositivo. Conéctese antes de iniciar el control offline.");
     }
   };
 
@@ -273,6 +333,44 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
     dispararAlertaRechazo();
   };
 
+  const verificarDocumentoEnCache = async () => {
+    const valor = identificador.trim().replace(/\s+/g, '').toUpperCase();
+    const registro = habilitacionesOffline.find((item) => {
+      const estudiante = item.estudiante || {};
+      const documento = tipoDocumento === 'CI' ? estudiante.ci : estudiante.codigo_universitario;
+      return String(documento || '').replace(/\s+/g, '').toUpperCase() === valor;
+    });
+    if (!registro) {
+      setErrorAlerta('No se encontró al estudiante en los datos guardados para este examen. Conecte el dispositivo para verificarlo.');
+      setLoading(false);
+      return;
+    }
+    const estudiante = registro.estudiante || {};
+    const habilitacion = registro;
+    const tieneIngreso = registro.tiene_ingreso || ingresosSesion.some((item) => Number(item.id_habilitacion) === Number(registro.id_habilitacion));
+    const asignacionValida = operador?.rol === ROLES.DOCENTE
+      || String(registro.id_asignacion_ambiente) === String(asignacionSeleccionada);
+    if (String(registro.estado).toUpperCase() !== 'HABILITADO' || tieneIngreso || !asignacionValida) {
+      setResultado({
+        metodo: 'ci_sis',
+        estudiante: { id_estudiante: estudiante.id_estudiante, nombre: estudiante.nombre, apellido: estudiante.apellido, ci: estudiante.ci, codigo_universitario: estudiante.codigo_universitario },
+        examen: examenActivo,
+        habilitacion: { ...habilitacion, estado: tieneIngreso ? 'REINGRESO' : asignacionValida ? registro.estado : 'AULA_INCORRECTA', habilitado: false, motivo: tieneIngreso ? 'Ya existe un ingreso registrado.' : 'El estado o ambiente no permite el ingreso sin conexión.' },
+      });
+      setLoading(false);
+      return;
+    }
+    const resultadoLocal = await guardarResultadoVerificacion({
+      metodo: 'CI/SIS',
+      estudiante: { id: estudiante.id_estudiante, nombres: estudiante.nombre, apellidos: estudiante.apellido, ci: estudiante.ci, codigo_sis: estudiante.codigo_universitario, foto_url: estudiante.foto?.url },
+      examen: { id: examenActivo.id_examen, asignatura: examenActivo.asignatura?.nombre, fecha: examenActivo.fecha, hora: examenActivo.hora_inicio },
+      habilitacion: { ...habilitacion, habilitado: true, estado: 'HABILITADO' },
+    });
+    setLoading(false);
+    setVerificacionLocal(true);
+    return resultadoLocal;
+  };
+
   // Verificar estudiante por CI/SIS
   const handleVerificarDocumento = async (e) => {
     if (e) e.preventDefault();
@@ -288,6 +386,7 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
     }
 
     setLoading(true);
+    setVerificacionLocal(false);
     setErrorAlerta(null);
     setAvisoSuplantacion(false);
     setResultado(null);
@@ -318,7 +417,8 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
         setLoading(false);
       }
     } catch (err) {
-      procesarErrorVerificacion(err);
+      if (!navigator.onLine) await verificarDocumentoEnCache();
+      else procesarErrorVerificacion(err);
     }
   };
 
@@ -435,6 +535,34 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
     setErrorAlerta(null);
 
     try {
+      if (!navigator.onLine) {
+        const pendiente = await guardarIngresoOffline({
+          id_usuario: operador?.id_usuario,
+          id_examen: Number(idExamen),
+          id_habilitacion: Number(idHabilitacion),
+          id_asignacion_ambiente: Number(idAsignacionAmbiente),
+          creada_en: new Date().toISOString(),
+        });
+        const filaLocal = {
+          id_ingreso: `OFF-${pendiente.client_id}`,
+          id_offline: pendiente.client_id,
+          id_habilitacion: Number(idHabilitacion),
+          id_examen: Number(idExamen),
+          id_asignacion_ambiente: Number(idAsignacionAmbiente),
+          fecha_hora: pendiente.creada_en,
+          estado: 'PENDIENTE_SYNC',
+          habilitacion: { estudiante: verificacion.estudiante },
+          asignacion_ambiente: { ambiente: asignaciones.find((item) => String(item.id_asignacion_ambiente) === String(idAsignacionAmbiente))?.ambiente },
+          usuario: operador,
+        };
+        setIngresosSesion((actuales) => [filaLocal, ...actuales]);
+        setResultado((actual) => ({ ...actual, ingreso: filaLocal, fecha_hora: filaLocal.fecha_hora }));
+        setIngresoConfirmado(true);
+        setIngresoRegistrado(true);
+        setIngresosPendientes((actual) => actual + 1);
+        setErrorAlerta(null);
+        return;
+      }
       // El backend obtiene el controlador desde la sesión autenticada.
       const resp = await api.post("/ingresos/confirmar", {
         id_examen: idExamen,
@@ -877,6 +1005,7 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
         </div>
       ) : (
         <div>
+          {verificacionLocal && <div className="alert alert-warning py-2" role="status">Verificación local: el ingreso quedará en el historial del dispositivo y se sincronizará al recuperar conexión.</div>}
           {/* Tarjeta principal, excepto cuando se muestra el modal ámbar */}
           {!mostrarModalAmbiente && (
             <StudentCard

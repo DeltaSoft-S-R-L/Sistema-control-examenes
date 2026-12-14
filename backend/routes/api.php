@@ -126,6 +126,9 @@ Route::get('/docente/mis-materias', [
         Route::delete('/docente/controladores/{id}', [ControladorPersonalController::class, 'destroy']);
     });
 
+    Route::post('/habilitaciones/sincronizar', [HabilitacionController::class, 'sincronizarOffline'])
+        ->middleware('role:DOCENTE,CONTROL_INGRESO');
+
     /*
     |--------------------------------------------------------------------------
     | Estudiantes
@@ -233,7 +236,6 @@ Route::get('/docente/mis-materias', [
     |--------------------------------------------------------------------------
     */
     Route::middleware('role:DOCENTE')->group(function () {
-        Route::get('/habilitaciones', [HabilitacionController::class, 'index']);
         Route::get('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'show']);
         // El controlador limita al docente a sus materias y carreras asignadas.
         Route::patch('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'update']);
@@ -243,6 +245,9 @@ Route::get('/docente/mis-materias', [
         Route::post('/habilitaciones/masiva', [HabilitacionController::class, 'storeMasiva'])
             ->middleware('habilitaciones');
     });
+
+    Route::get('/habilitaciones', [HabilitacionController::class, 'index'])
+        ->middleware('role:DOCENTE,CONTROL_INGRESO');
 
     // Consulta del motivo de inhabilitación por estudiante y examen 
     Route::get('/examenes/{examen}/estudiantes/{estudiante}/inhabilitacion', [HabilitacionController::class, 'consultarMotivo'])

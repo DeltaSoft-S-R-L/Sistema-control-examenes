@@ -1,0 +1,52 @@
+.access-history-table th,
+.access-history-table td {
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.access-history-table thead th {
+  color: #34455c;
+  background: #f3f6fa;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+@media (min-width: 1200px) {
+  .access-history-section {
+    position: relative;
+    left: 50%;
+    width: min(1700px, calc(100vw - 300px));
+    max-width: none;
+    transform: translateX(-50%);
+  }
+
+  .access-history-table-wrapper {
+    overflow-x: visible;
+  }
+
+  .access-history-table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+  }
+
+  .access-history-table th,
+  .access-history-table td {
+    padding: 0.8rem 0.65rem;
+  }
+
+  .access-history-table th:nth-child(1) { width: 13%; }
+  .access-history-table th:nth-child(2) { width: 11%; }
+  .access-history-table th:nth-child(3) { width: 10%; }
+  .access-history-table th:nth-child(4) { width: 13%; }
+  .access-history-table th:nth-child(5) { width: 12%; }
+  .access-history-table th:nth-child(6) { width: 14%; }
+  .access-history-table th:nth-child(7) { width: 13%; }
+  .access-history-table th:nth-child(8) { width: 14%; }
+}
+
+@media (max-width: 1199.98px) {
+  .access-history-table {
+    min-width: 1050px;
+  }
+}
