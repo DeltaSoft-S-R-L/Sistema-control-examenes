@@ -8,6 +8,7 @@ use App\Models\Facultad;
 use App\Models\Rol;
 use App\Models\Usuario;
 use App\Utilities\PasswordHasher;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\Support\SQLiteSeguroTestCase;
@@ -58,6 +59,28 @@ class ExamenFotoRequeridaTest extends SQLiteSeguroTestCase
         ])
             ->assertCreated()
             ->assertJsonPath('examen.requiere_foto', false);
+    }
+
+    public function test_permita_crear_examen_hoy_en_la_paz_despues_de_medianoche_utc(): void
+    {
+        config(['app.exam_timezone' => 'America/La_Paz']);
+        $this->travelTo(Carbon::parse('2026-12-14 02:49:00', 'UTC'));
+        $contexto = $this->crearContextoDocente();
+        Sanctum::actingAs($contexto['docente']);
+
+        $datos = [
+            'id_asignatura' => $contexto['asignatura']->id_asignatura,
+            'nombre' => 'Examen nocturno',
+            'fecha' => '2026-12-13',
+            'hora_inicio' => '22:55',
+            'duracion_minutos' => 60,
+            'estado' => 'PROGRAMADO',
+        ];
+
+        $this->postJson('/api/examenes', $datos)->assertCreated();
+        $this->postJson('/api/examenes', array_replace($datos, ['fecha' => '2026-12-12']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('fecha');
     }
 
     private function crearContextoDocente(): array

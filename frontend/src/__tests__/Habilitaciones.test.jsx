@@ -41,6 +41,7 @@ describe('vista unificada de estudiantes docentes', () => {
               nombre: 'Ana',
               apellido: 'Prueba',
               correo: 'ana@example.test',
+              estado: 'INACTIVO',
               foto: { estado_validacion: 'APROBADA' },
             }],
             last_page: 1,
@@ -67,6 +68,23 @@ describe('vista unificada de estudiantes docentes', () => {
   });
 
   afterEach(() => cleanup());
+
+  it('consulta todos los estudiantes de una materia sin requerir examen', async () => {
+    render(<MemoryRouter><Habilitaciones /></MemoryRouter>);
+    await screen.findByRole('option', { name: /MAT-03/ });
+    fireEvent.change(screen.getByLabelText('Materia'), { target: { value: '3' } });
+
+    expect(await screen.findByText('SIS-12')).toBeInTheDocument();
+    expect(screen.getByText('INACTIVO')).toBeInTheDocument();
+    expect(mockGet).toHaveBeenCalledWith('/estudiantes', { params: { page: 1, id_asignatura: 3 } });
+    expect(mockGet.mock.calls.some(([ruta]) => ruta === '/habilitaciones')).toBe(false);
+    expect(screen.queryByRole('columnheader', { name: 'Aula asignada' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Examen'), { target: { value: '7' } });
+    expect(screen.getByLabelText('Materia')).toHaveValue('');
+    expect(await screen.findByText('Aula 4')).toBeInTheDocument();
+    expect(mockGet).toHaveBeenCalledWith('/estudiantes', { params: { page: 1, estado: 'ACTIVO', id_asignatura: 3 } });
+  });
 
   it('muestra foto, aula y acciones en una sola tabla y filtra por estado', async () => {
     render(<MemoryRouter><Habilitaciones /></MemoryRouter>);
