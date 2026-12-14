@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import api from "../../services/api";
 import RecortadorFoto from "./RecortadorFoto";
 
@@ -9,8 +9,10 @@ const NOOP = () => {};
 export default function FotoEstudiante({ onFotoActualizada = NOOP }) {
   const [archivo, setArchivo] = useState(null);
   const [vistaPrevia, setVistaPrevia] = useState("");
-  const [imagenParaRecortar, setImagenParaRecortar] = useState("");
-  const [nombreArchivoOriginal, setNombreArchivoOriginal] = useState("");
+  const [imagenParaRecortar, setImagenParaRecortar] = useState(null);
+  const [originalConfirmado, setOriginalConfirmado] = useState(null);
+  const selectorFoto = useRef(null);
+  const [procesandoSeleccion, setProcesandoSeleccion] = useState(false);
   const [error, setError] = useState("");
   const [estadoFoto, setEstadoFoto] = useState(null);
   const [cargandoFoto, setCargandoFoto] = useState(true);
@@ -73,31 +75,29 @@ export default function FotoEstudiante({ onFotoActualizada = NOOP }) {
   useEffect(() => {
     return () => {
       if (imagenParaRecortar) {
-        URL.revokeObjectURL(imagenParaRecortar);
+        URL.revokeObjectURL(imagenParaRecortar.url);
       }
     };
   }, [imagenParaRecortar]);
 
   async function seleccionarFoto(evento) {
-    const seleccionado = evento.target.files?.[0];
-
-    setArchivo(null);
+    const selector = evento.currentTarget;
+    const seleccionado = selector.files?.[0];
+    selector.value = "";
+    if (!seleccionado || procesandoSeleccion || enviandoFoto) return;
     setError("");
-
-    if (!seleccionado) return;
 
     if (!TIPOS_PERMITIDOS.includes(seleccionado.type)) {
       setError("Selecciona una fotografía JPG, JPEG o PNG.");
-      evento.target.value = "";
       return;
     }
 
     if (seleccionado.size > TAMANO_MAXIMO) {
       setError("La fotografía no debe superar los 5 MB.");
-      evento.target.value = "";
       return;
     }
 
+    setProcesandoSeleccion(true);
     const url = URL.createObjectURL(seleccionado);
 
     try {
@@ -126,32 +126,36 @@ export default function FotoEstudiante({ onFotoActualizada = NOOP }) {
         return;
       }
 
-      setNombreArchivoOriginal(seleccionado.name);
-      setImagenParaRecortar((anterior) => {
-        if (anterior) URL.revokeObjectURL(anterior);
-        return URL.createObjectURL(seleccionado);
-      });
+      abrirRecorte(seleccionado);
     } catch {
       setError("No se pudo procesar la fotografía seleccionada.");
     } finally {
       URL.revokeObjectURL(url);
-      evento.target.value = "";
+      setProcesandoSeleccion(false);
     }
   }
 
-  function confirmarRecorte(archivoRecortado) {
+  function abrirRecorte(original, ajuste) {
+    setError("");
+    setImagenParaRecortar({ original, ajuste, url: URL.createObjectURL(original) });
+  }
+
+  function confirmarRecorte(archivoRecortado, ajuste) {
     setArchivo(archivoRecortado);
-    setImagenParaRecortar("");
-    setNombreArchivoOriginal("");
+    setOriginalConfirmado({ archivo: imagenParaRecortar.original, ajuste });
+    setImagenParaRecortar(null);
     setError("");
   }
 
   function cancelarRecorte() {
-    setImagenParaRecortar("");
-    setNombreArchivoOriginal("");
+    setImagenParaRecortar(null);
   }
+
+  const puedeSeleccionar = !cargandoFoto && !errorConsulta && estadoFoto?.puede_subir_primera_foto === true;
+  const preparandoFoto = procesandoSeleccion || Boolean(imagenParaRecortar);
+
   function solicitarConfirmacionCarga() {
-    if (!archivo || enviandoFoto) return;
+    if (!archivo || enviandoFoto || preparandoFoto) return;
     setError("");
     setConfirmarCarga(true);
   }
@@ -160,6 +164,7 @@ export default function FotoEstudiante({ onFotoActualizada = NOOP }) {
     if (
       !archivo ||
       enviandoFoto ||
+      preparandoFoto ||
       cargandoFoto ||
       errorConsulta ||
       estadoFoto?.puede_subir_primera_foto !== true
@@ -187,6 +192,7 @@ export default function FotoEstudiante({ onFotoActualizada = NOOP }) {
       );
 
       setArchivo(null);
+      setOriginalConfirmado(null);
 
       const fotoRegistrada = {
         tiene_foto: respuesta.data.tiene_foto === true,
@@ -223,6 +229,7 @@ export default function FotoEstudiante({ onFotoActualizada = NOOP }) {
 
       if (error.response?.status === 409) {
         setArchivo(null);
+        setOriginalConfirmado(null);
 
         try {
           const estadoActualizado = await api.get("/estudiante/foto");
@@ -261,14 +268,10 @@ export default function FotoEstudiante({ onFotoActualizada = NOOP }) {
       background: "#f8fafc",
       objectFit: "cover",
     },
-    boton: {
-      display: "inline-block",
-      background: "#1d4ed8",
-      color: "#ffffff",
-      padding: "11px 18px",
-      borderRadius: "9px",
-      fontWeight: 600,
-      cursor: "pointer",
+    acciones: {
+      display: "grid",
+      gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 160px), 1fr))",
+      gap: "8px",
       marginTop: "12px",
     },
   };
@@ -285,13 +288,25 @@ export default function FotoEstudiante({ onFotoActualizada = NOOP }) {
       </p>
 
       <div style={estilos.contenido}>
+        {puedeSeleccionar && (
+          <input
+            ref={selectorFoto}
+            id="foto-estudiante-archivo"
+            aria-label={archivo ? "Seleccionar otra foto" : "Subir foto"}
+            type="file"
+            accept=".jpg,.jpeg,.png"
+            onChange={seleccionarFoto}
+            disabled={enviandoFoto || preparandoFoto || confirmarCarga}
+            hidden
+          />
+        )}
         {vistaPrevia || estadoFoto?.url_foto ? (
           <img
             src={vistaPrevia || estadoFoto.url_foto}
             alt="Vista previa de la fotografía seleccionada"
             style={estilos.foto}
           />
-        ) : !cargandoFoto && estadoFoto?.puede_subir_primera_foto === true ? (
+        ) : puedeSeleccionar ? (
           <label
             htmlFor="foto-estudiante-archivo"
             style={{
@@ -311,14 +326,6 @@ export default function FotoEstudiante({ onFotoActualizada = NOOP }) {
           >
             <span style={{ color: "#64748b", fontWeight: 400 }}>Sin fotografía</span>
             <span>Subir foto</span>
-            <input
-              id="foto-estudiante-archivo"
-              aria-label="Subir foto"
-              type="file"
-              accept=".jpg,.jpeg,.png"
-              onChange={seleccionarFoto}
-              style={{ display: "none" }}
-            />
           </label>
         ) : (
           <div
@@ -419,25 +426,36 @@ export default function FotoEstudiante({ onFotoActualizada = NOOP }) {
             </p>
           )}
 
-          {archivo &&
-            !estadoFoto?.tiene_foto &&
-            estadoFoto?.puede_subir_primera_foto === true && (
+          {archivo && !estadoFoto?.tiene_foto && puedeSeleccionar && (
+            <div style={estilos.acciones}>
               <button
                 type="button"
+                className="btn btn-outline-primary px-3 py-2 fw-semibold"
+                onClick={() => abrirRecorte(originalConfirmado.archivo, originalConfirmado.ajuste)}
+                disabled={!originalConfirmado || enviandoFoto || preparandoFoto || confirmarCarga}
+              >
+                Ajustar recorte
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline-primary px-3 py-2 fw-semibold"
+                onClick={() => selectorFoto.current?.click()}
+                disabled={enviandoFoto || preparandoFoto || confirmarCarga}
+              >
+                Cambiar foto
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary px-3 py-2 fw-semibold"
                 onClick={solicitarConfirmacionCarga}
-                disabled={enviandoFoto}
-                style={{
-                  ...estilos.boton,
-                  border: "none",
-                  opacity: enviandoFoto ? 0.6 : 1,
-                  cursor: enviandoFoto ? "not-allowed" : "pointer",
-                }}
+                disabled={enviandoFoto || preparandoFoto || confirmarCarga}
               >
                 {enviandoFoto
                   ? "Validando y registrando fotografía..."
                   : "Registrar fotografía"}
               </button>
-            )}
+            </div>
+          )}
 
           {mensajeExito && (
             <p role="status" style={{ color: "#15803d", fontWeight: 600 }}>
@@ -454,7 +472,8 @@ export default function FotoEstudiante({ onFotoActualizada = NOOP }) {
       </div>
       {imagenParaRecortar && (
         <RecortadorFoto
-          imagen={imagenParaRecortar}
+          imagen={imagenParaRecortar.url}
+          ajusteInicial={imagenParaRecortar.ajuste}
           onConfirmar={confirmarRecorte}
           onCancelar={cancelarRecorte}
         />
@@ -480,11 +499,13 @@ export default function FotoEstudiante({ onFotoActualizada = NOOP }) {
             <p>La foto se subirá una sola vez y luego no se podrá modificar ni reemplazar.</p>
             <p>Verifica que sea la correcta: 709 × 709 píxeles, 30 × 30 mm a 600 PPP, y un archivo de hasta 5 MB.</p>
             <p>Al continuar, confirmas que revisaste la foto y sus especificaciones.</p>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "20px" }}>
-              <button type="button" onClick={() => setConfirmarCarga(false)} disabled={enviandoFoto}>
-                Revisar foto
+            <div style={estilos.acciones}>
+              <button type="button" className="btn btn-outline-primary px-3 py-2 fw-semibold"
+                onClick={() => setConfirmarCarga(false)} disabled={enviandoFoto}>
+                Volver a la vista previa
               </button>
-              <button type="button" onClick={registrarFoto} disabled={enviandoFoto}>
+              <button type="button" className="btn btn-primary px-3 py-2 fw-semibold"
+                onClick={registrarFoto} disabled={enviandoFoto}>
                 {enviandoFoto ? "Subiendo..." : "Confirmar y subir"}
               </button>
             </div>

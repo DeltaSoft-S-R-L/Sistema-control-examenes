@@ -35,9 +35,10 @@ class PerfilEstudianteController extends Controller
     public function formatearExamenesConAjustes(Estudiante $estudiante): array
     {
         $habilitacionesValidas = $estudiante->habilitaciones
-            ->filter(fn ($h) => $h->examen !== null);
+            ->filter(fn (Habilitacion $habilitacion) => $habilitacion->examen !== null && !$habilitacion->examen->trashed());
 
-        $ahora = Carbon::now();
+        $zonaHoraria = (string) config('app.exam_timezone', 'America/La_Paz');
+        $ahora = Carbon::now($zonaHoraria);
         $examenesFormateados = [];
 
         foreach ($habilitacionesValidas as $hab) {
@@ -52,7 +53,7 @@ class PerfilEstudianteController extends Controller
 
             if ($fechaStr && $horaInicioStr) {
                 try {
-                    $inicioCarbon = Carbon::parse("{$fechaStr} {$horaInicioStr}");
+                    $inicioCarbon = Carbon::parse("{$fechaStr} {$horaInicioStr}", $zonaHoraria);
                     $finCarbon = (clone $inicioCarbon)->addMinutes($duracion);
                     $horaFinStr = $finCarbon->format('H:i');
 

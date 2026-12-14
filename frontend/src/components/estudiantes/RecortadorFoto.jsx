@@ -126,11 +126,12 @@ export async function agregarDensidadJpeg(blob, dpi) {
 
 export default function RecortadorFoto({
   imagen,
+  ajusteInicial,
   onConfirmar,
   onCancelar,
 }) {
-  const [recorte, setRecorte] = useState({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState(1);
+  const [recorte, setRecorte] = useState(ajusteInicial?.recorte ?? { x: 0, y: 0 });
+  const [zoom, setZoom] = useState(ajusteInicial?.zoom ?? 1);
   const [areaPixeles, setAreaPixeles] = useState(null);
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState("");
@@ -158,7 +159,7 @@ export default function RecortadorFoto({
 
     try {
       const archivo = await generarRecorte(imagen, areaPixeles);
-      onConfirmar(archivo);
+      onConfirmar(archivo, { recorte, zoom });
     } catch (e) {
       setError(e.message || "No se pudo recortar la fotografía.");
     } finally {

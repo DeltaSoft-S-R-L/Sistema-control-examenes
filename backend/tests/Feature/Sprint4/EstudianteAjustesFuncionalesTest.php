@@ -130,6 +130,33 @@ class EstudianteAjustesFuncionalesTest extends SQLiteSeguroTestCase
         $this->assertEquals($examenAnterior->id_examen, $response->json('clasificacion.anteriores.0.id_examen'));
     }
 
+    public function test_clasifica_el_examen_segun_la_hora_local(): void
+    {
+        config(['app.exam_timezone' => 'America/La_Paz']);
+        Sanctum::actingAs($this->usuario);
+
+        $examen = Examen::create([
+            'id_asignatura' => $this->asignatura->id_asignatura,
+            'nombre' => 'Examen de madrugada',
+            'fecha' => '2026-12-14',
+            'hora_inicio' => '01:08',
+            'duracion_minutos' => 90,
+            'estado' => 'PROGRAMADO',
+        ]);
+        Habilitacion::create([
+            'id_estudiante' => $this->estudiante->id_estudiante,
+            'id_examen' => $examen->id_examen,
+            'estado' => 'HABILITADO',
+        ]);
+
+        foreach (['05:07' => 'PROXIMO', '05:08' => 'ACTIVO', '06:39' => 'ANTERIOR'] as $horaUtc => $categoria) {
+            $this->travelTo(Carbon::parse("2026-12-14 {$horaUtc}", 'UTC'));
+            $this->getJson('/api/estudiante/examenes')
+                ->assertOk()
+                ->assertJsonPath('examenes.0.categoria', $categoria);
+        }
+    }
+
     public function test_muestra_horarios_ambientes_y_motivo_de_inhabilitacion(): void
     {
         Sanctum::actingAs($this->usuario);
@@ -217,6 +244,16 @@ class EstudianteAjustesFuncionalesTest extends SQLiteSeguroTestCase
         $this->assertTrue($examenes[0]['tiene_conflicto']);
         $this->assertTrue($examenes[1]['tiene_conflicto']);
         $this->assertCount(1, $examenes[0]['conflictos']);
+
+        $examen2->delete();
+
+        $this->getJson('/api/estudiante/examenes')
+            ->assertOk()
+            ->assertJsonCount(1, 'examenes')
+            ->assertJsonPath('examenes.0.id_examen', $examen1->id_examen)
+            ->assertJsonPath('examenes.0.tiene_conflicto', false)
+            ->assertJsonPath('examenes.0.conflictos', [])
+            ->assertJsonPath('resumen.con_conflicto', 0);
     }
 
     public function test_muestra_incidencias_y_permisos_excepcionales_propios(): void
