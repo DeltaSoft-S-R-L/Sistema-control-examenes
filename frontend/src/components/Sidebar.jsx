@@ -59,9 +59,7 @@ export default function Sidebar() {
       to: '/habilitaciones',
       label: 'Habilitaciones',
       icon: 'bi-person-check',
-      roles: [
-        ROLES.DOCENTE,
-      ],
+      roles: [ROLES.DOCENTE, ROLES.CONTROL_INGRESO],
     },
     {
       to: '/control-ingreso',

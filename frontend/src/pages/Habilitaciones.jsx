@@ -6,10 +6,13 @@ import { ROLES, tieneRol } from '../utils/auth';
 import MotivoInhabilitacionModal from '../components/habilitaciones/MotivoInhabilitacionModal';
 import RevocarHabilitacionModal from '../components/habilitaciones/RevocarHabilitacionModal';
 import ImportarEstudiantesModal from '../components/estudiantes/ImportarEstudiantesModal';
+import { eliminarDecisionesOffline, guardarCacheOffline, guardarDecisionOffline, leerCacheOffline, listarDecisionesOffline } from '../services/offlineHabilitaciones';
+import { getUsuario } from '../utils/auth';
 
 const obtenerDatos = (respuesta) => respuesta.data.data || respuesta.data || [];
 const estadoNormalizado = (habilitacion) => String(habilitacion?.estado || '').trim().toUpperCase();
 const estadoVisible = (habilitacion) => habilitacion?.estado_asistencia || estadoNormalizado(habilitacion) || 'PENDIENTE';
+const claveOffline = (usuario, tipo, valores = {}) => `${usuario?.id_usuario || 'anon'}:${tipo}:${JSON.stringify(valores)}`;
 
 const estadosExamen = {
   PENDIENTE: { etiqueta: 'Pendiente', clase: 'secondary' },
@@ -54,9 +57,49 @@ export default function Habilitaciones() {
   const [materiasDocente, setMateriasDocente] = useState([]);
   const [cargandoMaterias, setCargandoMaterias] = useState(false);
   const [mostrarImportar, setMostrarImportar] = useState(false);
+  const [decisionesPendientes, setDecisionesPendientes] = useState(0);
+  const [conexionDisponible, setConexionDisponible] = useState(navigator.onLine);
   const esDocente = tieneRol(ROLES.DOCENTE);
   const [paramsUrl] = useSearchParams();
   const materiaEnlace = esDocente ? paramsUrl.get('id_asignatura') : null;
+  const usuarioActual = getUsuario();
+
+  const actualizarPendientes = useCallback(async () => {
+    if (!usuarioActual?.id_usuario) return;
+    try {
+      setDecisionesPendientes((await listarDecisionesOffline(usuarioActual.id_usuario)).length);
+    } catch (error) {
+      console.error('No se pudo leer la cola offline:', error);
+    }
+  }, [usuarioActual?.id_usuario]);
+
+  const sincronizarDecisiones = useCallback(async () => {
+    if (!navigator.onLine || !usuarioActual?.id_usuario) return;
+    const pendientes = await listarDecisionesOffline(usuarioActual.id_usuario);
+    if (!pendientes.length) return;
+    const { data } = await api.post('/habilitaciones/sincronizar', {
+      decisiones: pendientes.map(({ client_id, id_examen, id_estudiante, estado, motivo_tipo, motivo_detalle, creada_en }) => ({
+        client_id, id_examen, id_estudiante, estado, motivo_tipo, motivo_detalle, creada_en,
+      })),
+    });
+    const resueltas = (data.resultados || []).filter(({ estado }) => ['SINCRONIZADO', 'CONFLICTO'].includes(estado)).map(({ client_id }) => client_id);
+    await eliminarDecisionesOffline(resueltas);
+    await actualizarPendientes();
+    if (resueltas.length) {
+      setMensaje({ tipo: 'success', texto: `Se sincronizaron ${resueltas.length} decisión(es). Las inhabilitaciones prevalecieron ante decisiones contradictorias.` });
+      await cargarHabilitaciones(false);
+    }
+  }, [usuarioActual?.id_usuario, actualizarPendientes]);
+
+  useEffect(() => {
+    const online = () => { setConexionDisponible(true); sincronizarDecisiones().catch((error) => console.error('Error al sincronizar decisiones offline:', error)); };
+    const offline = () => setConexionDisponible(false);
+    window.addEventListener('online', online);
+    window.addEventListener('offline', offline);
+    actualizarPendientes();
+    if (navigator.onLine) sincronizarDecisiones().catch((error) => console.error('Error al sincronizar decisiones offline:', error));
+    return () => { window.removeEventListener('online', online); window.removeEventListener('offline', offline); };
+  }, [sincronizarDecisiones, actualizarPendientes]);
 
   const cerrarMotivoInhabilitacion = useCallback(() => setEstudianteMotivo(null), []);
 
@@ -65,9 +108,14 @@ export default function Habilitaciones() {
       const params = { per_page: 100 };
       if (materiaEnlace) params.id_asignatura = materiaEnlace;
       const respuesta = await api.get('/examenes', { params, signal });
-      if (!signal.aborted) setExamenes(obtenerDatos(respuesta));
+      if (!signal.aborted) {
+        setExamenes(obtenerDatos(respuesta));
+        await guardarCacheOffline(claveOffline(getUsuario(), 'examenes', params), obtenerDatos(respuesta));
+      }
     } catch (error) {
       if (signal.aborted) return;
+      const cache = await leerCacheOffline(claveOffline(getUsuario(), 'examenes', { per_page: 100, ...(materiaEnlace ? { id_asignatura: materiaEnlace } : {}) }));
+      if (cache) { setExamenes(cache); return; }
       console.error('Error al obtener exámenes:', error);
       setMensaje({ tipo: 'danger', texto: 'No se pudieron cargar los exámenes.' });
     }
@@ -90,14 +138,20 @@ export default function Habilitaciones() {
       if (soloActivos) params.estado = 'ACTIVO';
       if (termino) params.buscar = termino;
       if (idAsignatura) params.id_asignatura = idAsignatura;
+      if (!esDocente && idExamen) params.id_examen = idExamen;
 
       const respuesta = await api.get('/estudiantes', { params });
       if (numeroSolicitud !== solicitudEstudiantes.current) return;
       setEstudiantes(obtenerDatos(respuesta));
       setTotalPaginas(respuesta.data.last_page ?? 1);
+      await guardarCacheOffline(claveOffline(usuarioActual, 'estudiantes', { ...params, id_examen: idExamen || '' }), {
+        estudiantes: obtenerDatos(respuesta), last_page: respuesta.data.last_page ?? 1,
+      });
     } catch (error) {
       if (numeroSolicitud !== solicitudEstudiantes.current) return;
       console.error('Error al obtener estudiantes:', error);
+      const cache = await leerCacheOffline(claveOffline(usuarioActual, 'estudiantes', { page: paginaActual, ...(soloActivos ? { estado: 'ACTIVO' } : {}), ...(termino ? { buscar: termino } : {}), ...(idAsignatura ? { id_asignatura: idAsignatura } : {}), id_examen: idExamen || '' }));
+      if (cache) { setEstudiantes(cache.estudiantes); setTotalPaginas(cache.last_page); return; }
       setEstudiantes([]);
       setMensaje({ tipo: 'danger', texto: 'No se pudieron cargar los estudiantes.' });
     } finally {
@@ -114,6 +168,7 @@ export default function Habilitaciones() {
   }, [materiaEnlace]);
 
   useEffect(() => {
+    if (!esDocente) return undefined;
     let vigente = true;
 
     const cargarMaterias = async () => {
@@ -131,7 +186,7 @@ export default function Habilitaciones() {
 
     cargarMaterias();
     return () => { vigente = false; };
-  }, []);
+  }, [esDocente]);
 
   useEffect(() => {
     if (!consultandoEstudiantes) {
@@ -160,9 +215,12 @@ export default function Habilitaciones() {
       });
       if (numeroSolicitud !== solicitudHabilitaciones.current) return;
       setHabilitaciones(obtenerDatos(respuesta));
+      await guardarCacheOffline(claveOffline(usuarioActual, 'habilitaciones', idExamen), obtenerDatos(respuesta));
     } catch (error) {
       if (numeroSolicitud !== solicitudHabilitaciones.current) return;
       console.error('Error al obtener habilitaciones:', error);
+      const cache = await leerCacheOffline(claveOffline(usuarioActual, 'habilitaciones', idExamen));
+      if (cache) { setHabilitaciones(cache); setCargandoHabilitaciones(false); return; }
       if (!mostrarCarga) return;
       setMensaje({
         tipo: 'danger',
@@ -171,7 +229,7 @@ export default function Habilitaciones() {
     } finally {
       if (numeroSolicitud === solicitudHabilitaciones.current) setCargandoHabilitaciones(false);
     }
-  }, [idExamen]);
+  }, [idExamen, usuarioActual?.id_usuario]);
 
   useEffect(() => {
     cargarHabilitaciones();
@@ -243,6 +301,18 @@ export default function Habilitaciones() {
     ));
   };
 
+  const guardarDecisionLocal = async (idEstudiante, estado, motivo = {}) => {
+    await guardarDecisionOffline({
+      id_usuario: usuarioActual?.id_usuario,
+      id_examen: Number(idExamen),
+      id_estudiante: Number(idEstudiante),
+      estado,
+      motivo_tipo: motivo.tipo || null,
+      motivo_detalle: motivo.detalle || null,
+    });
+    await actualizarPendientes();
+  };
+
   const buscarEstudiantes = (event) => {
     event.preventDefault();
     setPagina(1);
@@ -271,6 +341,23 @@ export default function Habilitaciones() {
       idEstudiante,
       habilitacion: habilitacionesPorEstudiante.get(Number(idEstudiante)),
     }));
+    if (!navigator.onLine) {
+      try {
+        for (const { idEstudiante, habilitacion } of estadosPrevios) {
+          if (!habilitacion) {
+            await guardarDecisionLocal(idEstudiante, 'HABILITADO');
+            setHabilitaciones((actuales) => [...actuales, { id_estudiante: Number(idEstudiante), id_examen: idExamenGuardado, estado: 'HABILITADO', pendiente_sincronizacion: true }]);
+          }
+        }
+        setSeleccionados([]);
+        setMensaje({ tipo: 'warning', texto: 'Decisiones guardadas en este navegador. Se enviarán al recuperar la conexión; una inhabilitación posterior tendrá prioridad.' });
+      } catch (error) {
+        setMensaje({ tipo: 'danger', texto: error.message || 'No se pudo guardar la decisión sin conexión.' });
+      } finally {
+        setGuardando(false);
+      }
+      return;
+    }
     const yaHabilitados = estadosPrevios.filter(
       ({ habilitacion }) => estadoNormalizado(habilitacion) === 'HABILITADO',
     ).length;
@@ -368,12 +455,44 @@ export default function Habilitaciones() {
     const nombre = `${habilitacion.estudiante?.nombre ?? ''} ${habilitacion.estudiante?.apellido ?? ''}`.trim();
     setRevocando(habilitacion.id_habilitacion);
     setMensaje(null);
+    if (!navigator.onLine) {
+      try {
+        await guardarDecisionLocal(habilitacion.id_estudiante, 'NO_HABILITADO', { tipo, detalle });
+        setHabilitaciones((actuales) => actuales.map((actual) => actual.id_habilitacion === habilitacion.id_habilitacion
+          ? { ...actual, estado: 'NO_HABILITADO', estado_asistencia: null, motivo_tipo: tipo, motivo_detalle: detalle, motivo: detalle, pendiente_sincronizacion: true }
+          : actual));
+        setMensaje({ tipo: 'warning', texto: 'Inhabilitación guardada localmente y pendiente de sincronización.' });
+        setHabilitacionPorRevocar(null);
+      } catch (error) {
+        setMensaje({ tipo: 'danger', texto: error.message || 'No se pudo guardar la decisión sin conexión.' });
+      } finally {
+        setRevocando(null);
+      }
+      return;
+    }
     try {
-      await api.patch(`/habilitaciones/${habilitacion.id_habilitacion}`, {
-        estado: 'NO_HABILITADO',
-        motivo_tipo: tipo,
-        motivo_detalle: detalle,
-      });
+      if (esDocente) {
+        await api.patch(`/habilitaciones/${habilitacion.id_habilitacion}`, {
+          estado: 'NO_HABILITADO',
+          motivo_tipo: tipo,
+          motivo_detalle: detalle,
+        });
+      } else {
+        const { data } = await api.post('/habilitaciones/sincronizar', {
+          decisiones: [{
+            client_id: crypto.randomUUID(),
+            id_examen: Number(habilitacion.id_examen),
+            id_estudiante: Number(habilitacion.id_estudiante),
+            estado: 'NO_HABILITADO',
+            motivo_tipo: tipo,
+            motivo_detalle: detalle,
+            creada_en: new Date().toISOString(),
+          }],
+        });
+        if (data.resultados?.[0]?.estado !== 'SINCRONIZADO') {
+          throw new Error(data.resultados?.[0]?.mensaje || 'No se pudo registrar la inhabilitación.');
+        }
+      }
       solicitudHabilitaciones.current += 1;
       setHabilitaciones((actuales) => actuales.map((actual) => (
         actual.id_habilitacion === habilitacion.id_habilitacion
@@ -403,6 +522,12 @@ export default function Habilitaciones() {
       <div className="mb-4">
         <h2 className="fw-bold mb-1">Estudiantes</h2>
         <p className="text-muted mb-0">Consulte sus estudiantes por materia o gestione sus habilitaciones por examen.</p>
+      </div>
+
+      <div className={`alert ${conexionDisponible ? (decisionesPendientes ? 'alert-warning' : 'alert-success') : 'alert-warning'} d-flex align-items-center gap-2`} role="status">
+        <i className={`bi ${conexionDisponible ? 'bi-cloud-check' : 'bi-wifi-off'}`} aria-hidden="true" />
+        <span>{conexionDisponible ? 'Con conexión' : 'Sin conexión'}{decisionesPendientes ? ` · ${decisionesPendientes} decisión(es) pendientes de sincronizar` : ''}</span>
+        {conexionDisponible && decisionesPendientes > 0 && <button type="button" className="btn btn-sm btn-outline-dark ms-auto" onClick={() => sincronizarDecisiones().catch((error) => setMensaje({ tipo: 'danger', texto: error.response?.data?.message || 'No se pudieron sincronizar las decisiones.' }))}>Sincronizar ahora</button>}
       </div>
 
       {mensaje && (

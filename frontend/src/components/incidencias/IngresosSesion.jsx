@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import ModalExpulsionEstudiante from './ModalExpulsionEstudiante';
+import './IngresosSesion.css';
 
 const etiquetasMotivo = {
   INTENTO_COPIA: 'Intento de copia o fraude académico',
@@ -20,6 +21,7 @@ const etiquetasRechazo = {
 export default function IngresosSesion({ ingresos = [], examenSeleccionado, onExpulsionActualizada }) {
   const [filas, setFilas] = useState(ingresos);
   const [ingresoSeleccionado, setIngresoSeleccionado] = useState(null);
+  const filasVisibles = filas.filter((ingreso) => ingreso.estado !== 'RECHAZADO');
   
   useEffect(() => setFilas(ingresos), [ingresos]);
   
@@ -30,18 +32,18 @@ export default function IngresosSesion({ ingresos = [], examenSeleccionado, onEx
 
   return (
     <>
-      <section className="card shadow-sm mt-4" aria-labelledby="ingresos-sesion-title">
+      <section className="card shadow-sm mt-4 access-history-section" aria-labelledby="ingresos-sesion-title">
         <div className="card-header bg-white">
           <h2 id="ingresos-sesion-title" className="h5 mb-0">Historial de Accesos a la Sesión</h2>
         </div>
         <div className="card-body">
           {!examenSeleccionado ? (
             <p className="text-muted mb-0">Seleccione un examen para consultar los ingresos.</p>
-          ) : filas.length === 0 ? (
-            <p className="text-muted mb-0">Aún no hay ingresos ni intentos registrados para este examen.</p>
+          ) : filasVisibles.length === 0 ? (
+            <p className="text-muted mb-0">Aún no hay ingresos registrados para este examen.</p>
           ) : (
-            <div className="table-responsive">
-              <table className="table table-striped align-middle mb-0">
+            <div className="table-responsive access-history-table-wrapper">
+              <table className="table table-striped align-middle mb-0 access-history-table">
                 <thead>
                   <tr>
                     <th>Estudiante</th>
@@ -55,7 +57,7 @@ export default function IngresosSesion({ ingresos = [], examenSeleccionado, onEx
                   </tr>
                 </thead>
                 <tbody>
-                  {filas.map((ingreso) => {
+                  {filasVisibles.map((ingreso) => {
                     const estudiante = ingreso.habilitacion?.estudiante || ingreso.estudiante || {};
                     const expulsion = ingreso.expulsion;
                     const ambiente = ingreso.asignacion_ambiente?.ambiente || ingreso.asignacionAmbiente?.ambiente;
@@ -92,7 +94,12 @@ export default function IngresosSesion({ ingresos = [], examenSeleccionado, onEx
                         </td>
                         <td>
                           {/* BUG-SPR4-02: Renderizado visual diferenciado según el estado */}
-                          {ingreso.estado === 'RECHAZADO' ? (
+                          {ingreso.estado === 'PENDIENTE_SYNC' ? (
+                            <>
+                              <span className="badge text-bg-warning">PENDIENTE DE SINCRONIZACIÓN</span>
+                              <div className="small text-warning-emphasis">Guardado en este dispositivo</div>
+                            </>
+                          ) : ingreso.estado === 'RECHAZADO' ? (
                             <>
                               <span className="badge text-bg-warning">RECHAZADO</span>
                               <div className="small text-warning-emphasis">
@@ -111,7 +118,7 @@ export default function IngresosSesion({ ingresos = [], examenSeleccionado, onEx
                           )}
                         </td>
                         <td>
-                          {(!expulsion && ingreso.estado !== 'RECHAZADO') && (
+                          {(!expulsion && ingreso.estado === 'EN_SALA') && (
                             <button type="button" className="btn btn-danger btn-sm" onClick={() => setIngresoSeleccionado(ingreso)}>
                               Registrar Expulsión
                             </button>

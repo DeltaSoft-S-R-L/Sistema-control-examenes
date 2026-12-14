@@ -20,6 +20,99 @@ class HabilitacionController extends Controller
 {
     private const MOTIVO_DETALLE_POR_DEFECTO = 'Motivo no especificado.';
 
+    public function sincronizarOffline(Request $request, ControladorAccesoService $controladorAcceso)
+    {
+        $datos = $request->validate([
+            'decisiones' => ['required', 'array', 'min:1', 'max:500'],
+            'decisiones.*.client_id' => ['required', 'uuid'],
+            'decisiones.*.id_examen' => ['required', 'integer', 'exists:examen,id_examen'],
+            'decisiones.*.id_estudiante' => ['required', 'integer', 'exists:estudiante,id_estudiante'],
+            'decisiones.*.estado' => ['required', 'in:HABILITADO,NO_HABILITADO'],
+            'decisiones.*.motivo_tipo' => ['nullable', 'in:ACADEMICO,MORA,DOCUMENTACION,OTRO'],
+            'decisiones.*.motivo_detalle' => ['nullable', 'string', 'max:500'],
+            'decisiones.*.creada_en' => ['required', 'date'],
+        ]);
+
+        $usuario = $request->user();
+        $esDocente = $usuario->rolCanonico() === 'DOCENTE';
+        $decisiones = collect($datos['decisiones']);
+        $grupos = $decisiones->groupBy(fn ($decision) => $decision['id_examen'].'-'.$decision['id_estudiante']);
+        $resultados = [];
+
+        foreach ($grupos as $grupo) {
+            $decision = $grupo->firstWhere('estado', 'NO_HABILITADO') ?? $grupo->last();
+            $idExamen = (int) $decision['id_examen'];
+            $idEstudiante = (int) $decision['id_estudiante'];
+
+            try {
+                abort_unless(
+                    $esDocente
+                        ? $this->puedeGestionarEstudiante($usuario, $idExamen, $idEstudiante)
+                        : $controladorAcceso->puedeAccederExamen((int) $usuario->id_usuario, $idExamen),
+                    403,
+                    'No tiene acceso a este estudiante o examen.'
+                );
+
+                $resultado = DB::transaction(function () use ($decision, $idExamen, $idEstudiante, $usuario, $esDocente, $controladorAcceso) {
+                    $examen = Examen::findOrFail($idExamen);
+                    $inicio = $this->inicioExamen($examen);
+                    $fechaDecision = Carbon::parse($decision['creada_en']);
+                    $fin = $inicio->copy()->addMinutes($examen->duracion_minutos);
+                    abort_if($fechaDecision->gte($fin), 409, 'La decisión fue registrada después del horario del examen.');
+
+                    $habilitacion = Habilitacion::where('id_examen', $idExamen)
+                        ->where('id_estudiante', $idEstudiante)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if (!$esDocente) {
+                        abort_unless(
+                            $habilitacion && $controladorAcceso->puedeAccederAmbiente(
+                                (int) $usuario->id_usuario,
+                                $idExamen,
+                                (int) $habilitacion->id_asignacion_ambiente
+                            ),
+                            403,
+                            'El estudiante no pertenece a un ambiente asignado al personal de control.'
+                        );
+                    }
+
+                    if ($decision['estado'] === 'HABILITADO' && $habilitacion && $habilitacion->estado === 'NO_HABILITADO') {
+                        return ['estado' => 'CONFLICTO', 'mensaje' => 'La inhabilitación existente tiene prioridad.'];
+                    }
+
+                    if ($esDocente && $decision['estado'] === 'HABILITADO' && !$habilitacion && $fechaDecision->gte($inicio)) {
+                        abort_if($fechaDecision->gte($inicio), 409, 'No se permiten altas ordinarias durante el horario del examen.');
+                    }
+
+                    $valores = ['estado' => $decision['estado']];
+                    if ($decision['estado'] === 'NO_HABILITADO') {
+                        $valores += [
+                            'motivo_tipo' => strtoupper($decision['motivo_tipo'] ?? 'OTRO'),
+                            'motivo_detalle' => $decision['motivo_detalle'] ?? self::MOTIVO_DETALLE_POR_DEFECTO,
+                            'inhabilitado_por' => $usuario->id_usuario,
+                            'inhabilitado_at' => $fechaDecision,
+                        ];
+                    } else {
+                        $valores += ['motivo_tipo' => null, 'motivo_detalle' => null, 'inhabilitado_por' => null, 'inhabilitado_at' => null];
+                    }
+
+                    if ($habilitacion) $habilitacion->update($valores);
+                    else Habilitacion::create($valores + ['id_examen' => $idExamen, 'id_estudiante' => $idEstudiante]);
+
+                    return ['estado' => 'SINCRONIZADO'];
+                });
+
+                foreach ($grupo as $accion) $resultados[] = ['client_id' => $accion['client_id'], ...$resultado];
+            } catch (\Throwable $error) {
+                $codigo = method_exists($error, 'getStatusCode') ? $error->getStatusCode() : 422;
+                foreach ($grupo as $accion) $resultados[] = ['client_id' => $accion['client_id'], 'estado' => 'ERROR', 'mensaje' => $error->getMessage(), 'codigo' => $codigo];
+            }
+        }
+
+        return response()->json(['resultados' => $resultados]);
+    }
+
     public function index(Request $request)
     {
         $datos = $request->validate([
@@ -28,7 +121,11 @@ class HabilitacionController extends Controller
         ]);
         $usuario = $request->user();
         $idExamen = (int) $datos['id_examen'];
-        $examen = Examen::query()->deDocente($usuario)->find($idExamen);
+        $esDocente = $usuario->rolCanonico() === 'DOCENTE';
+        $controladorAcceso = app(ControladorAccesoService::class);
+        $examen = $esDocente
+            ? Examen::query()->deDocente($usuario)->find($idExamen)
+            : ( $controladorAcceso->puedeAccederExamen((int) $usuario->id_usuario, $idExamen) ? Examen::find($idExamen) : null );
 
         if (!$examen) {
             return response()->json(['message' => 'No tiene permisos para consultar las habilitaciones de este examen.'], 403);
@@ -45,7 +142,14 @@ class HabilitacionController extends Controller
                 'ingreso as tiene_expulsion' => fn ($ingreso) => $ingreso->has('expulsion'),
             ])
             ->where('id_examen', $idExamen)
-            ->whereHas('estudiante', function ($estudiantes) use ($usuario) {
+            ->whereHas('estudiante', function ($estudiantes) use ($usuario, $esDocente, $idExamen, $controladorAcceso) {
+                if (!$esDocente) {
+                    $asignaciones = $controladorAcceso->asignacionesAmbiente((int) $usuario->id_usuario, $idExamen);
+                    $estudiantes->whereHas('habilitaciones', fn ($habilitaciones) => $habilitaciones
+                        ->where('id_examen', $idExamen)
+                        ->whereIn('id_asignacion_ambiente', $asignaciones));
+                    return;
+                }
                 $estudiantes->whereExists(function ($subquery) use ($usuario) {
                     $subquery->selectRaw('1')
                         ->from('docente_asignatura as da')
