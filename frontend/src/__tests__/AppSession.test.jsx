@@ -88,10 +88,10 @@ describe('sesión y rutas protegidas', () => {
 
     render(<App />);
 
-    fireEvent.change(screen.getByPlaceholderText('nombre@cuentas.umss.edu.bo'), {
+    fireEvent.change(screen.getByLabelText('Correo institucional o usuario'), {
       target: { value: 'admin' },
     });
-    fireEvent.change(screen.getByPlaceholderText('••••••••'), {
+    fireEvent.change(screen.getByLabelText('Contraseña', { exact: true }), {
       target: { value: 'clave-de-prueba' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Iniciar sesión/ }));
