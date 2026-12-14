@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\PerfilEstudianteController;
 use App\Http\Controllers\Api\EstudianteFotoController;
 use App\Http\Controllers\Api\ReporteController;
 use App\Http\Controllers\Api\ControladorPersonalController;
+use App\Http\Controllers\Api\AdminAuditLogController;
 
 /*
 |--------------------------------------------------------------------------
@@ -51,7 +52,7 @@ Route::get('/estudiante/foto/{id_estudiante}/archivo', [EstudianteFotoController
     ->name('estudiante.foto.archivo');
 
 // Rutas protegidas con Sanctum y verificación de cuenta activa
-Route::middleware(['auth:sanctum', 'active'])->group(function () {
+Route::middleware(['auth:sanctum', 'active', 'audit.mutations'])->group(function () {
 
     // Sesión
     Route::post('/logout', [AuthController::class, 'logout']);
@@ -118,6 +119,7 @@ Route::get('/docente/mis-materias', [
         ->whereNumber('id')
         ->middleware(['role:ADMINISTRADOR,DOCENTE', 'throttle:6,1']);
     Route::middleware('role:ADMINISTRADOR')->get('/controladores/examenes', [ExamenControladorController::class, 'examenesGestionables']);
+    Route::middleware('role:ADMINISTRADOR')->get('/admin/audit-logs', [AdminAuditLogController::class, 'index']);
     Route::middleware('role:DOCENTE')->group(function () {
         Route::post('/docente/controladores', [ControladorPersonalController::class, 'store']);
         Route::patch('/docente/controladores/{id}', [ControladorPersonalController::class, 'update']);

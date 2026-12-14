@@ -56,6 +56,12 @@ export default function Sidebar() {
       ],
     },
     {
+      to: '/admin/auditoria',
+      label: 'Bitácora del sistema',
+      icon: 'bi-shield-lock',
+      roles: [ROLES.ADMINISTRADOR],
+    },
+    {
       to: '/habilitaciones',
       label: 'Habilitaciones',
       icon: 'bi-person-check',

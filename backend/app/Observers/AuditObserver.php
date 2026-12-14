@@ -17,15 +17,22 @@ class AuditObserver
 
     public function updated(Model $model): void
     {
+        $cambios = $model->getChanges();
+        $anteriores = [];
+        foreach (array_keys($cambios) as $campo) {
+            $anteriores[$campo] = $model->getRawOriginal($campo);
+        }
+
         $this->registrar($model, 'ACTUALIZADO', [
-            'cambios' => $this->datosSeguros($model->getChanges()),
+            'anteriores' => $this->datosSeguros($anteriores),
+            'cambios' => $this->datosSeguros($cambios),
         ]);
     }
 
     public function deleted(Model $model): void
     {
         $this->registrar($model, 'ELIMINADO', [
-            'id_registro' => $model->getKey(),
+            'atributos' => $this->datosSeguros($model->getAttributes()),
         ]);
     }
 
@@ -51,12 +58,11 @@ class AuditObserver
 
     private function datosSeguros(array $datos): array
     {
-        foreach (array_keys($datos) as $campo) {
-            if (preg_match('/password|token|secret/i', $campo)) {
-                unset($datos[$campo]);
-            }
+        $seguros = [];
+        foreach ($datos as $campo => $valor) {
+            if (preg_match('/password|token|secret|remember|foto|archivo|path/i', (string) $campo)) continue;
+            $seguros[$campo] = is_array($valor) ? $this->datosSeguros($valor) : $valor;
         }
-
-        return $datos;
+        return $seguros;
     }
 }
