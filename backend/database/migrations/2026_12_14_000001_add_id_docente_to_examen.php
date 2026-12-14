@@ -9,10 +9,27 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('examen', function (Blueprint $table) {
-            $table->foreignId('id_docente')->nullable()->constrained('usuario', 'id_usuario')->nullOnDelete();
-            $table->index(['id_docente', 'id_asignatura']);
-        });
+        if (!Schema::hasColumn('examen', 'id_docente')) {
+            Schema::table('examen', function (Blueprint $table) {
+                $table->foreignId('id_docente')->nullable()->constrained('usuario', 'id_usuario')->nullOnDelete();
+            });
+        }
+
+        $tieneLlaveForanea = collect(Schema::getForeignKeys('examen'))
+            ->contains(fn (array $llave): bool => $llave['columns'] === ['id_docente']
+                && $llave['foreign_table'] === 'usuario');
+
+        if (!$tieneLlaveForanea) {
+            Schema::table('examen', function (Blueprint $table) {
+                $table->foreign('id_docente')->references('id_usuario')->on('usuario')->nullOnDelete();
+            });
+        }
+
+        if (!Schema::hasIndex('examen', 'examen_id_docente_id_asignatura_index')) {
+            Schema::table('examen', function (Blueprint $table) {
+                $table->index(['id_docente', 'id_asignatura']);
+            });
+        }
 
         $creaciones = DB::table('audit_logs')
             ->where('entidad', 'examen')->where('accion', 'CREADO')
