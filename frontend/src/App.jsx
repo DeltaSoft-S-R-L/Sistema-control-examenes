@@ -21,6 +21,7 @@ import { RutaIncidencias } from "./pages/Incidencias";
 import Reportes from "./pages/Reportes";
 import ReporteDocentes from "./pages/ReporteDocentes";
 import Controladores from "./pages/Controladores";
+import ToastConexion from "./components/ToastConexion";
 
 import { getUsuario, normalizarUsuario, ROLES } from "./utils/auth";
 
@@ -67,6 +68,8 @@ function RutasConSesion() {
   }
 
   return (
+    <>
+    <ToastConexion />
     <Routes>
         {/* Rutas públicas */}
         <Route path="/login" element={<Login />} />
@@ -167,6 +170,7 @@ function RutasConSesion() {
         {/* Ruta no encontrada */}
         <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }
 
