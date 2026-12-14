@@ -28,14 +28,9 @@ class HabilitacionController extends Controller
         ]);
         $usuario = $request->user();
         $idExamen = (int) $datos['id_examen'];
-        $tieneMateriaDelExamen = DB::table('docente_asignatura as da')
-            ->join('examen as ex', 'ex.id_asignatura', '=', 'da.id_asignatura')
-            ->whereColumn('ex.id_docente', 'da.id_usuario')
-            ->where('da.id_usuario', $usuario->id_usuario)
-            ->where('ex.id_examen', $idExamen)
-            ->exists();
+        $examen = Examen::query()->deDocente($usuario)->find($idExamen);
 
-        if (!$tieneMateriaDelExamen) {
+        if (!$examen) {
             return response()->json(['message' => 'No tiene permisos para consultar las habilitaciones de este examen.'], 403);
         }
 
@@ -45,6 +40,10 @@ class HabilitacionController extends Controller
             'examen',
             'asignacionAmbiente.ambiente',
         ])
+            ->withExists([
+                'ingreso as tiene_ingreso',
+                'ingreso as tiene_expulsion' => fn ($ingreso) => $ingreso->has('expulsion'),
+            ])
             ->where('id_examen', $idExamen)
             ->whereHas('estudiante', function ($estudiantes) use ($usuario) {
                 $estudiantes->whereExists(function ($subquery) use ($usuario) {
@@ -64,7 +63,22 @@ class HabilitacionController extends Controller
 
         $perPage = min(max($request->integer('per_page', 20), 1), 1000);
 
-        return response()->json($query->paginate($perPage));
+        $examenIniciado = $examen->estado !== 'CANCELADO'
+            && (in_array($examen->estado, ['EN_CURSO', 'FINALIZADO'], true)
+                || now()->gte($this->inicioExamen($examen)));
+
+        return response()->json($query->paginate($perPage)->through(
+            function (Habilitacion $habilitacion) use ($examenIniciado) {
+                $habilitacion->estado_asistencia = match (true) {
+                    $habilitacion->tiene_expulsion || $habilitacion->estado === 'EXPULSADO' => 'EXPULSADO',
+                    $habilitacion->tiene_ingreso => 'EN_SALA',
+                    $examenIniciado && $habilitacion->estado === 'HABILITADO' => 'AUSENTE',
+                    default => null,
+                };
+
+                return $habilitacion->makeHidden(['tiene_ingreso', 'tiene_expulsion']);
+            }
+        ));
     }
 
     public function store(StoreHabilitacionRequest $request)
@@ -287,6 +301,7 @@ class HabilitacionController extends Controller
 
         $habilitacion = DB::transaction(function () use ($habilitacion, $data, $rol) {
             $habilitacion = Habilitacion::lockForUpdate()->findOrFail($habilitacion->getKey());
+            abort_if($habilitacion->estado === 'EXPULSADO', 409, 'El estudiante fue expulsado de este examen.');
             abort_if(
                 $rol === 'DOCENTE' && ($data['estado'] ?? null) === 'HABILITADO'
                     && strtoupper($habilitacion->estado) !== 'HABILITADO',
@@ -331,7 +346,10 @@ class HabilitacionController extends Controller
 
     private function inicioExamen(Examen $examen): Carbon
     {
-        return Carbon::parse($examen->fecha->toDateString().' '.$examen->hora_inicio, 'America/La_Paz');
+        return Carbon::parse(
+            $examen->fecha->toDateString().' '.$examen->hora_inicio,
+            config('app.exam_timezone', 'America/La_Paz')
+        );
     }
 
     /**

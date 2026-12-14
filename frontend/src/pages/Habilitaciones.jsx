@@ -9,6 +9,17 @@ import ImportarEstudiantesModal from '../components/estudiantes/ImportarEstudian
 
 const obtenerDatos = (respuesta) => respuesta.data.data || respuesta.data || [];
 const estadoNormalizado = (habilitacion) => String(habilitacion?.estado || '').trim().toUpperCase();
+const estadoVisible = (habilitacion) => habilitacion?.estado_asistencia || estadoNormalizado(habilitacion) || 'PENDIENTE';
+
+const estadosExamen = {
+  PENDIENTE: { etiqueta: 'Pendiente', clase: 'secondary' },
+  HABILITADO: { etiqueta: 'Habilitado', clase: 'success' },
+  NO_HABILITADO: { etiqueta: 'Inhabilitado', clase: 'danger' },
+  AUSENTE: { etiqueta: 'Ausente', clase: 'warning' },
+  EN_SALA: { etiqueta: 'En sala', clase: 'primary' },
+  EXPULSADO: { etiqueta: 'Expulsado', clase: 'danger' },
+};
+
 const mensajeDeError = (error) => {
   const respuesta = error?.response?.data;
   const mensajeValidacion = respuesta?.errors
@@ -134,7 +145,7 @@ export default function Habilitaciones() {
     cargarEstudiantes(terminoAplicado, pagina, idAsignaturaConsulta, Boolean(idExamen));
   }, [pagina, terminoAplicado, idAsignaturaConsulta, idExamen, consultandoEstudiantes]);
 
-  const cargarHabilitaciones = useCallback(async () => {
+  const cargarHabilitaciones = useCallback(async (mostrarCarga = true) => {
     const numeroSolicitud = ++solicitudHabilitaciones.current;
     if (!idExamen) {
       setHabilitaciones([]);
@@ -143,9 +154,8 @@ export default function Habilitaciones() {
     }
 
     try {
-      setCargandoHabilitaciones(true);
+      if (mostrarCarga) setCargandoHabilitaciones(true);
       const respuesta = await api.get('/habilitaciones', {
-        // Una sola consulta por examen permite mostrar ambos estados en la tabla.
         params: { id_examen: idExamen, per_page: 1000 },
       });
       if (numeroSolicitud !== solicitudHabilitaciones.current) return;
@@ -153,6 +163,7 @@ export default function Habilitaciones() {
     } catch (error) {
       if (numeroSolicitud !== solicitudHabilitaciones.current) return;
       console.error('Error al obtener habilitaciones:', error);
+      if (!mostrarCarga) return;
       setMensaje({
         tipo: 'danger',
         texto: mensajeDeError(error) || 'No se pudieron cargar las habilitaciones del examen.',
@@ -164,7 +175,19 @@ export default function Habilitaciones() {
 
   useEffect(() => {
     cargarHabilitaciones();
-  }, [cargarHabilitaciones]);
+    if (!idExamen) return;
+
+    const actualizarAsistencia = () => {
+      if (!document.hidden) cargarHabilitaciones(false);
+    };
+    const intervalo = window.setInterval(actualizarAsistencia, 15000);
+    window.addEventListener('focus', actualizarAsistencia);
+    return () => {
+      solicitudHabilitaciones.current += 1;
+      window.clearInterval(intervalo);
+      window.removeEventListener('focus', actualizarAsistencia);
+    };
+  }, [idExamen, cargarHabilitaciones]);
 
   const habilitacionesPorEstudiante = useMemo(
     () => new Map(habilitaciones.map((habilitacion) => [Number(habilitacion.id_estudiante), habilitacion])),
@@ -173,7 +196,7 @@ export default function Habilitaciones() {
   const estudiantesVisibles = useMemo(() => estudiantes.filter((estudiante) => {
     if (filtroEstado === 'TODOS') return true;
     const habilitacion = habilitacionesPorEstudiante.get(Number(estudiante.id_estudiante));
-    return (estadoNormalizado(habilitacion) || 'PENDIENTE') === filtroEstado;
+    return estadoVisible(habilitacion) === filtroEstado;
   }), [estudiantes, filtroEstado, habilitacionesPorEstudiante]);
   const idsSeleccionables = useMemo(
     () => estudiantesVisibles
@@ -301,6 +324,7 @@ export default function Habilitaciones() {
         id_estudiante: Number(datos.id_estudiante ?? idEstudiante),
         id_examen: Number(datos.id_examen ?? idExamenGuardado),
         estado: datos.estado ?? 'HABILITADO',
+        estado_asistencia: datos.estado_asistencia ?? null,
       }];
     });
 
@@ -350,13 +374,15 @@ export default function Habilitaciones() {
         motivo_tipo: tipo,
         motivo_detalle: detalle,
       });
+      solicitudHabilitaciones.current += 1;
       setHabilitaciones((actuales) => actuales.map((actual) => (
         actual.id_habilitacion === habilitacion.id_habilitacion
-          ? { ...actual, estado: 'NO_HABILITADO', motivo_tipo: tipo, motivo_detalle: detalle, motivo: detalle }
+          ? { ...actual, estado: 'NO_HABILITADO', estado_asistencia: null, motivo_tipo: tipo, motivo_detalle: detalle, motivo: detalle }
           : actual
       )));
       setMensaje({ tipo: 'success', texto: `Se revocó la habilitación de ${nombre || 'el estudiante'}.` });
       setHabilitacionPorRevocar(null);
+      await cargarHabilitaciones(false);
     } catch (error) {
       console.error('Error al revocar habilitación:', error);
       const respuesta = error.response?.data;
@@ -456,9 +482,9 @@ export default function Habilitaciones() {
                 }}
               >
                 <option value="TODOS">Todos los estados</option>
-                <option value="PENDIENTE">Pendiente</option>
-                <option value="HABILITADO">Habilitado</option>
-                <option value="NO_HABILITADO">Inhabilitado</option>
+                {Object.entries(estadosExamen).map(([valor, { etiqueta }]) => (
+                  <option key={valor} value={valor}>{etiqueta}</option>
+                ))}
               </select>}
               <form className="d-flex gap-2" onSubmit={buscarEstudiantes}>
                 <input
@@ -512,9 +538,11 @@ export default function Habilitaciones() {
                   (() => {
                     const habilitacion = habilitacionesPorEstudiante.get(Number(estudiante.id_estudiante));
                     const estado = estadoNormalizado(habilitacion);
-                    const inhabilitado = estado === 'NO_HABILITADO';
-                    const habilitado = estado === 'HABILITADO';
-                    const pendiente = !estado;
+                    const asistencia = estadoVisible(habilitacion);
+                    const distintivo = estadosExamen[asistencia] || { etiqueta: asistencia, clase: 'secondary' };
+                    const inhabilitado = asistencia === 'NO_HABILITADO';
+                    const puedeInhabilitar = estado === 'HABILITADO' && asistencia !== 'EXPULSADO';
+                    const pendiente = !habilitacion;
                     const foto = estudiante.foto || habilitacion?.estudiante?.foto;
                     const estadoFoto = String(foto?.estado_validacion || '').trim().toLowerCase();
                     const fotoNoValida = estadoFoto !== 'aprobada';
@@ -551,11 +579,9 @@ export default function Habilitaciones() {
                     <td className="text-muted">{estudiante.correo || '-'}</td>
                     {idExamen && <td>{aula?.nombre || aula?.nombre_ambiente || aula?.codigo || '—'}</td>}
                     <td>
-                      {!idExamen ? (estudiante.estado || '—') : inhabilitado ? (
-                        <span className="badge text-bg-danger"><i className="bi bi-person-x-fill me-1" aria-hidden="true" />Inhabilitado</span>
-                      ) : habilitado ? (
-                        <span className="badge text-bg-success">Habilitado</span>
-                      ) : <span className="badge text-bg-secondary">Pendiente</span>}
+                      {!idExamen ? (estudiante.estado || '—') : (
+                        <span className={`badge text-bg-${distintivo.clase}`}>{distintivo.etiqueta}</span>
+                      )}
                     </td>
                     {idExamen && <><td>
                       {inhabilitado && (
@@ -576,7 +602,7 @@ export default function Habilitaciones() {
                           )}
                         </>
                       )}
-                      {habilitado && (
+                      {puedeInhabilitar && (
                         <button
                           type="button"
                           className="btn btn-sm btn-outline-danger"

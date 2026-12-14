@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const { mockGet, mockPatch } = vi.hoisted(() => ({
@@ -100,6 +100,42 @@ describe('vista unificada de estudiantes docentes', () => {
       target: { value: 'PENDIENTE' },
     });
     expect(await screen.findByText('No se encontraron estudiantes con este estado.')).toBeInTheDocument();
+    expect(screen.queryByText('SIS-12')).not.toBeInTheDocument();
+  });
+
+  it('actualiza la asistencia al volver a la ventana y filtra por el estado visible', async () => {
+    const respuestaBase = mockGet.getMockImplementation();
+    let asistencia = 'AUSENTE';
+    mockGet.mockImplementation(async (...args) => {
+      const respuesta = await respuestaBase(...args);
+      if (args[0] === '/habilitaciones') {
+        const habilitacion = respuesta.data.data[0];
+        habilitacion.estado_asistencia = asistencia;
+        if (asistencia === 'EXPULSADO') habilitacion.estado = 'EXPULSADO';
+      }
+      return respuesta;
+    });
+
+    render(<MemoryRouter><Habilitaciones /></MemoryRouter>);
+    await screen.findByRole('option', { name: /Parcial de prueba/ });
+    fireEvent.change(screen.getByLabelText('Examen'), { target: { value: '7' } });
+
+    const fila = await screen.findByRole('row', { name: /SIS-12/ });
+    expect(within(fila).getByText('Ausente')).toBeInTheDocument();
+
+    asistencia = 'EN_SALA';
+    fireEvent.focus(window);
+    expect(await within(fila).findByText('En sala')).toBeInTheDocument();
+
+    asistencia = 'EXPULSADO';
+    fireEvent.focus(window);
+    expect(await within(fila).findByText('Expulsado')).toBeInTheDocument();
+    expect(within(fila).queryByRole('button', { name: 'Inhabilitar' })).not.toBeInTheDocument();
+
+    const filtro = screen.getByLabelText('Filtrar por estado de habilitación');
+    fireEvent.change(filtro, { target: { value: 'EXPULSADO' } });
+    expect(screen.getByText('SIS-12')).toBeInTheDocument();
+    fireEvent.change(filtro, { target: { value: 'PENDIENTE' } });
     expect(screen.queryByText('SIS-12')).not.toBeInTheDocument();
   });
 
