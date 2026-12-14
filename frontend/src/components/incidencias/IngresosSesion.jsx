@@ -20,6 +20,7 @@ const etiquetasRechazo = {
 export default function IngresosSesion({ ingresos = [], examenSeleccionado, onExpulsionActualizada }) {
   const [filas, setFilas] = useState(ingresos);
   const [ingresoSeleccionado, setIngresoSeleccionado] = useState(null);
+  const filasVisibles = filas.filter((ingreso) => ingreso.estado !== 'RECHAZADO');
   
   useEffect(() => setFilas(ingresos), [ingresos]);
   
@@ -37,8 +38,8 @@ export default function IngresosSesion({ ingresos = [], examenSeleccionado, onEx
         <div className="card-body">
           {!examenSeleccionado ? (
             <p className="text-muted mb-0">Seleccione un examen para consultar los ingresos.</p>
-          ) : filas.length === 0 ? (
-            <p className="text-muted mb-0">Aún no hay ingresos ni intentos registrados para este examen.</p>
+          ) : filasVisibles.length === 0 ? (
+            <p className="text-muted mb-0">Aún no hay ingresos registrados para este examen.</p>
           ) : (
             <div className="table-responsive">
               <table className="table table-striped align-middle mb-0">
@@ -55,7 +56,7 @@ export default function IngresosSesion({ ingresos = [], examenSeleccionado, onEx
                   </tr>
                 </thead>
                 <tbody>
-                  {filas.map((ingreso) => {
+                  {filasVisibles.map((ingreso) => {
                     const estudiante = ingreso.habilitacion?.estudiante || ingreso.estudiante || {};
                     const expulsion = ingreso.expulsion;
                     const ambiente = ingreso.asignacion_ambiente?.ambiente || ingreso.asignacionAmbiente?.ambiente;
