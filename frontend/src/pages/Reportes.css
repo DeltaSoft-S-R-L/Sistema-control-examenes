@@ -442,4 +442,28 @@
     padding: 0 !important;
     white-space: normal !important;
   }
+
+  .report-print-area .report-filters,
+  .report-print-area .reporte-docentes-filtros,
+  .report-print-area .report-filter-heading,
+  .report-print-area .report-filter-hint,
+  .report-print-area .report-pagination {
+    display: none !important;
+  }
+
+  .report-page-header {
+    margin-bottom: 5mm !important;
+    padding-bottom: 2mm !important;
+    border-bottom-width: 0.75pt !important;
+  }
+
+  .report-page-header h2 {
+    margin-bottom: 0 !important;
+    font-size: 14pt !important;
+  }
+
+  .report-page-header p,
+  .report-eyebrow {
+    font-size: 7pt !important;
+  }
 }
