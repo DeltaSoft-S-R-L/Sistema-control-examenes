@@ -56,15 +56,24 @@ export default function EditarExamenModal({ isOpen, examen, onClose, onSuccess }
   }, [isOpen, examen]);
 
   const cargarCatalogos = async () => {
-    try {
-      const [resAsig, resAmb] = await Promise.all([
-        api.get('/asignaturas'),
-        api.get('/ambientes'),
-      ]);
-      setAsignaturas(resAsig.data.data || resAsig.data || []);
-      setAmbientes(resAmb.data.data || resAmb.data || []);
-    } catch (err) {
-      console.error('Error al cargar catálogos:', err);
+    const [resAsig, resAmb] = await Promise.allSettled([
+      api.get('/asignaturas'),
+      api.get('/ambientes'),
+    ]);
+
+    if (resAsig.status === 'fulfilled') {
+      setAsignaturas(resAsig.value.data.data || resAsig.value.data || []);
+    } else {
+      setAsignaturas([]);
+      console.error('Error al cargar asignaturas:', resAsig.reason);
+      setError('No se pudieron cargar las asignaturas. Cierre y vuelva a abrir el formulario.');
+    }
+
+    if (resAmb.status === 'fulfilled') {
+      setAmbientes(resAmb.value.data.data || resAmb.value.data || []);
+    } else {
+      setAmbientes([]);
+      console.error('Error al cargar ambientes:', resAmb.reason);
     }
   };
 
