@@ -127,14 +127,15 @@ export default function ReporteDocentes() {
     URL.revokeObjectURL(url);
   };
 
-  return <div className="container-fluid py-4 report-print-area">
-    <div className="mb-4">
-      <h2 className="fw-bold mb-1">Reporte de docentes por carrera</h2>
-      <p className="text-muted mb-0">Consulta docentes, asignaturas asignadas y estado según los filtros académicos.</p>
+  return <div className="container-fluid py-4 report-print-area report-page">
+    <div className="report-page-header mb-4">
+      <div className="report-heading-icon"><i className="bi bi-person-lines-fill" /></div>
+      <div><span className="report-eyebrow">ANÁLISIS ACADÉMICO</span><h2 className="fw-bold mb-1">Reporte de docentes por carrera</h2><p className="text-muted mb-0">Consulta docentes, asignaturas asignadas y estado según los filtros académicos.</p></div>
     </div>
 
     <form className="card border-0 shadow-sm mb-4 reporte-docentes-filtros" onSubmit={generarReporte}>
       <div className="card-body row g-3 align-items-end">
+        <div className="col-12"><div className="report-filter-heading"><i className="bi bi-sliders2" /><div><h3>Criterios del reporte</h3><p>Selecciona el alcance académico que necesitas consultar.</p></div></div></div>
         <div className="col-12 col-md-6 col-xl-3">
           <label htmlFor="reporte-docentes-facultad" className="form-label">Facultad</label>
           <select id="reporte-docentes-facultad" className="form-select" value={filtros.id_facultad} onChange={(event) => cambiarFiltro('id_facultad', event.target.value)}>
@@ -170,10 +171,10 @@ export default function ReporteDocentes() {
 
     {error && <div className="alert alert-danger report-error" role="alert">{error}</div>}
     {reporte && <section aria-live="polite">
-      <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+      <div className="report-results-header mb-3">
         <div>
-          <h3 className="h5 fw-bold mb-1">Docentes por carrera</h3>
-          <span className="text-muted">{reporte.resumen?.total_registros ?? reporte.data?.length ?? 0} registros</span>
+          <span className="report-eyebrow">RESULTADOS</span><h3 className="h5 fw-bold mb-1">Docentes por carrera</h3>
+          <span className="report-result-count">{reporte.resumen?.total_registros ?? reporte.data?.length ?? 0} registros</span>
         </div>
         <div className="d-flex gap-2 reporte-docentes-acciones">
           <button type="button" className="btn btn-outline-success" onClick={descargarCsv}>Descargar CSV</button>

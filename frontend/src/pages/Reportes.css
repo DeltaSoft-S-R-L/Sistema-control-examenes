@@ -59,6 +59,208 @@
 .report-table--excepciones th:nth-child(8) { width: 14%; }
 .report-table--excepciones th:nth-child(9) { width: 11%; }
 
+.report-page {
+  max-width: 1800px;
+  margin-inline: auto;
+}
+
+.report-page-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.report-heading-icon {
+  display: grid;
+  width: 3.5rem;
+  height: 3.5rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #d8e6ff;
+  border-radius: 1rem;
+  color: #0d6efd;
+  background: linear-gradient(145deg, #f3f8ff, #e8f1ff);
+  font-size: 1.5rem;
+}
+
+.report-eyebrow {
+  display: block;
+  margin-bottom: 0.2rem;
+  color: #52709a;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+.report-page-header h2 {
+  color: #162b49;
+  letter-spacing: -0.025em;
+}
+
+.report-filters,
+.reporte-docentes-filtros {
+  border: 1px solid #e1e8f0 !important;
+  border-radius: 1rem !important;
+  background: #fff;
+}
+
+.report-filters .card-body,
+.reporte-docentes-filtros .card-body {
+  padding: 1.35rem;
+}
+
+.report-filter-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 1.15rem;
+  color: #0d6efd;
+}
+
+.report-filter-heading > i {
+  margin-top: 0.1rem;
+  font-size: 1.15rem;
+}
+
+.report-filter-heading h3 {
+  margin: 0 0 0.15rem;
+  color: #20334d;
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.report-filter-heading p {
+  margin: 0;
+  color: #6b7788;
+  font-size: 0.84rem;
+}
+
+.report-filters .form-label,
+.reporte-docentes-filtros .form-label {
+  color: #33445b;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.report-filters .form-control,
+.report-filters .form-select,
+.reporte-docentes-filtros .form-control,
+.reporte-docentes-filtros .form-select {
+  min-height: 2.65rem;
+  border-color: #d6dee8;
+  border-radius: 0.55rem;
+}
+
+.report-filter-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid #edf0f4;
+  color: #6b7788;
+  font-size: 0.78rem;
+}
+
+.report-results-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.25rem 0.1rem;
+}
+
+.report-results-header h3 {
+  color: #20334d;
+}
+
+.report-result-count {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.7rem;
+  padding: 0.2rem 0.65rem;
+  border: 1px solid #dbe8fb;
+  border-radius: 999px;
+  color: #245a9e;
+  background: #f2f7ff;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.report-results-header .report-live-status {
+  margin-top: 0.45rem;
+  color: #55836c !important;
+}
+
+.report-table-wrapper {
+  border: 1px solid #e0e6ed;
+  border-radius: 0.85rem;
+  background: #fff;
+}
+
+.report-table {
+  margin-bottom: 0;
+}
+
+.report-table thead th {
+  padding: 0.85rem 0.75rem;
+  border-bottom: 1px solid #d8e0e9;
+  color: #34455c;
+  background: #f3f6fa;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.015em;
+}
+
+.report-table tbody td {
+  padding: 0.8rem 0.75rem;
+  border-color: #e8edf2;
+  color: #28384d;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.report-table tbody tr:nth-child(even) td {
+  background: #fafbfd;
+}
+
+.report-table tbody tr:hover td {
+  background: #f1f6fd;
+}
+
+.report-pagination {
+  border-top: 1px solid #e6ebf1;
+  border-radius: 0 0 0.85rem 0.85rem;
+}
+
+@media (max-width: 767px) {
+  .report-page-header {
+    align-items: flex-start;
+  }
+
+  .report-heading-icon {
+    width: 2.9rem;
+    height: 2.9rem;
+    border-radius: 0.8rem;
+  }
+
+  .report-filters .card-body,
+  .reporte-docentes-filtros .card-body {
+    padding: 1rem;
+  }
+
+  .report-actions,
+  .reporte-docentes-acciones {
+    width: 100%;
+  }
+
+  .report-actions > button,
+  .reporte-docentes-acciones > button {
+    flex: 1;
+  }
+}
+
 @media print {
   @page {
     size: landscape;
@@ -107,6 +309,12 @@
     display: none !important;
   }
 
+  .report-print-area .report-filters,
+  .report-print-area .reporte-docentes-filtros,
+  .report-print-area .report-pagination {
+    display: none !important;
+  }
+
   .layout-main,
   .layout-main > div,
   .container-fluid,
@@ -131,6 +339,49 @@
   .report-print-area h3 {
     margin: 0 0 4mm !important;
     font-size: 15pt !important;
+  }
+
+  .report-page-header {
+    gap: 0 !important;
+    margin-bottom: 7mm !important;
+    padding-bottom: 4mm !important;
+    border-bottom: 1.5pt solid #2463a7 !important;
+  }
+
+  .report-heading-icon {
+    display: none !important;
+  }
+
+  .report-eyebrow {
+    color: #52677e !important;
+    font-size: 7pt !important;
+  }
+
+  .report-page-header h2 {
+    margin: 0 0 1.5mm !important;
+    color: #142d4b !important;
+    font-size: 18pt !important;
+  }
+
+  .report-page-header p {
+    margin: 0 !important;
+    font-size: 9pt !important;
+  }
+
+  .report-results-header {
+    margin-bottom: 4mm !important;
+  }
+
+  .report-result-count {
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    color: #333 !important;
+    background: transparent !important;
+  }
+
+  .report-print-area .report-live-status {
+    display: none !important;
   }
 
   .report-print-area .text-muted,
@@ -174,6 +425,12 @@
   .report-table th {
     font-weight: 700 !important;
     background: #e9eef5 !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .report-table tbody tr:nth-child(even) td {
+    background: #f5f7fa !important;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
