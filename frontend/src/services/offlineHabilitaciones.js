@@ -35,6 +35,10 @@ export async function guardarDecisionOffline(decision) {
   return accion;
 }
 
+export async function guardarIngresoOffline(ingreso) {
+  return guardarDecisionOffline({ ...ingreso, tipo_offline: 'INGRESO' });
+}
+
 export async function guardarCacheOffline(clave, datos) {
   const db = await abrirBase();
   await new Promise((resolve, reject) => {
@@ -70,7 +74,20 @@ export async function listarDecisionesOffline(idUsuario) {
   });
   db.close();
   return acciones
-    .filter((accion) => accion.estado_sincronizacion === 'PENDIENTE' && String(accion.id_usuario) === String(idUsuario))
+    .filter((accion) => accion.estado_sincronizacion === 'PENDIENTE' && accion.tipo_offline !== 'INGRESO' && String(accion.id_usuario) === String(idUsuario))
+    .sort((a, b) => a.creada_en.localeCompare(b.creada_en));
+}
+
+export async function listarIngresosOffline(idUsuario) {
+  const db = await abrirBase();
+  const acciones = await new Promise((resolve, reject) => {
+    const request = db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).getAll();
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error);
+  });
+  db.close();
+  return acciones
+    .filter((accion) => accion.estado_sincronizacion === 'PENDIENTE' && accion.tipo_offline === 'INGRESO' && String(accion.id_usuario) === String(idUsuario))
     .sort((a, b) => a.creada_en.localeCompare(b.creada_en));
 }
 

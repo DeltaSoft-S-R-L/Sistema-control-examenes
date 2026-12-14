@@ -92,7 +92,12 @@ export default function IngresosSesion({ ingresos = [], examenSeleccionado, onEx
                         </td>
                         <td>
                           {/* BUG-SPR4-02: Renderizado visual diferenciado según el estado */}
-                          {ingreso.estado === 'RECHAZADO' ? (
+                          {ingreso.estado === 'PENDIENTE_SYNC' ? (
+                            <>
+                              <span className="badge text-bg-warning">PENDIENTE DE SINCRONIZACIÓN</span>
+                              <div className="small text-warning-emphasis">Guardado en este dispositivo</div>
+                            </>
+                          ) : ingreso.estado === 'RECHAZADO' ? (
                             <>
                               <span className="badge text-bg-warning">RECHAZADO</span>
                               <div className="small text-warning-emphasis">
@@ -111,7 +116,7 @@ export default function IngresosSesion({ ingresos = [], examenSeleccionado, onEx
                           )}
                         </td>
                         <td>
-                          {(!expulsion && ingreso.estado !== 'RECHAZADO') && (
+                          {(!expulsion && ingreso.estado === 'EN_SALA') && (
                             <button type="button" className="btn btn-danger btn-sm" onClick={() => setIngresoSeleccionado(ingreso)}>
                               Registrar Expulsión
                             </button>

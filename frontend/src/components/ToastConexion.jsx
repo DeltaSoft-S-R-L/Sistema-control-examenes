@@ -34,7 +34,7 @@ export default function ToastConexion() {
         <div className="d-flex align-items-center">
           <div className="toast-body d-flex align-items-center gap-2">
             <i className={`bi ${online ? 'bi-wifi' : 'bi-wifi-off'} fs-5`} aria-hidden="true" />
-            <span>{online ? 'Conexión recuperada. Sincronizando cambios pendientes…' : 'Sin conexión. Las decisiones se guardarán en este dispositivo.'}</span>
+            <span>{online ? 'Conexión recuperada. Sincronizando registros pendientes…' : 'Sin conexión. Los ingresos quedarán guardados en este dispositivo.'}</span>
           </div>
           <button type="button" className={`btn-close ${online ? 'btn-close-white' : 'btn-close-white'} me-2 m-auto`} aria-label="Cerrar" onClick={() => setNotificacion(null)} />
         </div>
