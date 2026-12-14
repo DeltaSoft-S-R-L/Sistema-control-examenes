@@ -194,7 +194,7 @@ export default function Reportes() {
         </div>}
         <div className="col-6 col-lg-2"><label className="form-label" htmlFor="reporte-fecha-desde">Fecha desde</label><input id="reporte-fecha-desde" className="form-control" type="date" value={filtros.fecha_desde} onChange={(e) => cambiarFiltro('fecha_desde', e.target.value)} /></div>
         <div className="col-6 col-lg-2"><label className="form-label" htmlFor="reporte-fecha-hasta">Fecha hasta</label><input id="reporte-fecha-hasta" className="form-control" type="date" value={filtros.fecha_hasta} onChange={(e) => cambiarFiltro('fecha_hasta', e.target.value)} /></div>
-        <div className="col-12 col-lg-3"><button className="btn btn-primary w-100" disabled={cargando}>{cargando ? 'Generando…' : 'Generar reporte'}</button></div>
+        <div className="col-12 col-lg-3 report-submit-action"><button className="btn btn-primary w-100" disabled={cargando}>{cargando ? 'Generando…' : 'Generar reporte'}</button></div>
         </div>
         <div className="report-filter-hint"><i className="bi bi-info-circle" />Las fechas se aplican al examen en asistencia y a la fecha del evento en ingresos e incidencias.</div>
       </div>

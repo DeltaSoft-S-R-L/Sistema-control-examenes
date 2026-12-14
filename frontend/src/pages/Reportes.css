@@ -445,10 +445,94 @@
 
   .report-print-area .report-filters,
   .report-print-area .reporte-docentes-filtros,
-  .report-print-area .report-filter-heading,
-  .report-print-area .report-filter-hint,
   .report-print-area .report-pagination {
     display: none !important;
+  }
+
+  .report-print-area .report-filters,
+  .report-print-area .reporte-docentes-filtros {
+    display: block !important;
+    margin: 0 0 4mm !important;
+    padding: 2mm 3mm !important;
+    border: 0.5pt solid #d6dee8 !important;
+    border-radius: 2mm !important;
+    background: #fbfcfe !important;
+  }
+
+  .report-print-area .report-submit-action {
+    display: none !important;
+  }
+
+  .report-print-area .report-filters .card-body,
+  .report-print-area .reporte-docentes-filtros .card-body {
+    padding: 0 !important;
+  }
+
+  .report-print-area .report-filter-heading {
+    display: flex !important;
+    gap: 1.5mm !important;
+    margin: 0 0 2mm !important;
+  }
+
+  .report-print-area .report-filter-heading > i {
+    font-size: 8pt !important;
+  }
+
+  .report-print-area .report-filter-heading h3 {
+    margin: 0 !important;
+    font-size: 8.5pt !important;
+  }
+
+  .report-print-area .report-filter-heading p {
+    margin: 0 !important;
+    font-size: 7pt !important;
+  }
+
+  .report-print-area .report-filters .row,
+  .report-print-area .reporte-docentes-filtros .row {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 2mm 3mm !important;
+    margin: 0 !important;
+  }
+
+  .report-print-area .report-filters .row > *,
+  .report-print-area .reporte-docentes-filtros .row > * {
+    width: auto !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .report-print-area .report-filters .form-label,
+  .report-print-area .reporte-docentes-filtros .form-label {
+    margin: 0 0 0.5mm !important;
+    color: #526174 !important;
+    font-size: 7pt !important;
+    font-weight: 600 !important;
+  }
+
+  .report-print-area .report-filters .form-control,
+  .report-print-area .report-filters .form-select,
+  .report-print-area .reporte-docentes-filtros .form-control,
+  .report-print-area .reporte-docentes-filtros .form-select {
+    min-height: 0 !important;
+    height: auto !important;
+    padding: 1mm 1.5mm !important;
+    border: 0.5pt solid #d8dee7 !important;
+    border-radius: 1mm !important;
+    color: #26374b !important;
+    background-color: #fff !important;
+    font-size: 7.5pt !important;
+    line-height: 1.2 !important;
+    appearance: none !important;
+  }
+
+  .report-print-area .report-filter-hint {
+    display: flex !important;
+    margin-top: 1.5mm !important;
+    padding-top: 1mm !important;
+    font-size: 6.5pt !important;
   }
 
   .report-page-header {
