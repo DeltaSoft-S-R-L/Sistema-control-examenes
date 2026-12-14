@@ -337,7 +337,7 @@ class VerificacionEstudianteTest extends TestCase
     // ─────────────────────────────────────────────────────────────────
     // 3. Estudiante No Asociado
     // ─────────────────────────────────────────────────────────────────
-    public function test_estudiante_no_asociado_retorna_422_y_registra_intento_indebido(): void
+    public function test_estudiante_no_asociado_retorna_422_sin_registrar_intento(): void
     {
         $response = $this->withHeader('Authorization', "Bearer {$this->tokenControl}")
             ->postJson('/api/verificaciones/documento', [
@@ -352,7 +352,8 @@ class VerificacionEstudianteTest extends TestCase
                 'error' => CodigoErrorVerificacion::NO_ASOCIADO->value,
             ]);
 
-        $this->assertDatabaseHas('intento_ingreso', [
+        $this->assertNotEmpty($response->json('confirmacion_suplantacion'));
+        $this->assertDatabaseMissing('intento_ingreso', [
             'id_estudiante' => $this->estudianteNoAsociado->id_estudiante,
             'id_examen'     => $this->examen->id_examen,
             'motivo'        => MotivoIntentoIngreso::EXAMEN_NO_CORRESPONDIENTE->value,

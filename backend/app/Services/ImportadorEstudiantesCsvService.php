@@ -167,16 +167,16 @@ class ImportadorEstudiantesCsvService
                     $idsFaltantes = array_values(array_diff($idsImportar, $idsAsociados));
 
                     if ($idsFaltantes === []) {
-                        return ['ya_asociado' => true, 'usuario' => null];
+                        return ['ya_asociado' => true];
                     }
 
                     $estudiante->asignaturas()->syncWithoutDetaching($idsFaltantes);
 
-                    $usuarioNuevo = $estudiante->id_usuario === null
-                        ? app(CuentaEstudianteService::class)->crearCuenta($estudiante)
-                        : null;
+                    if ($estudiante->id_usuario === null) {
+                        app(CuentaEstudianteService::class)->crearCuenta($estudiante, encolarConfirmacion: true);
+                    }
 
-                    return ['ya_asociado' => false, 'usuario' => $usuarioNuevo];
+                    return ['ya_asociado' => false];
                 });
 
                 if ($resultadoFila['ya_asociado']) {
@@ -185,9 +185,6 @@ class ImportadorEstudiantesCsvService
                 }
 
                 $importados++;
-
-                // Student account creation keeps the SIS/CI login flow and
-                // does not send password setup email.
             } catch (\Throwable $e) {
                 report($e);
                 $errores[] = [

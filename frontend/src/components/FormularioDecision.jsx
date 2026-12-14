@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import api from '../services/api';
 
-export default function FormularioDecision({ titulo, detalle, campo, etiqueta, limite, ruta, onClose, onSaved, modal = false }) {
+export default function FormularioDecision({ titulo, detalle, campo, etiqueta, limite, ruta, onClose, onSaved, modal = false, datosAdicionales, textoGuardar = 'Guardar' }) {
   const id = useId();
   const dialogoRef = useRef(null);
   const [valor, setValor] = useState('');
@@ -21,7 +21,7 @@ export default function FormularioDecision({ titulo, detalle, campo, etiqueta, l
     setError('');
     setGuardando(true);
     try {
-      await api.post(ruta, { [campo]: valor.trim() });
+      await api.post(ruta, { ...datosAdicionales, [campo]: valor.trim() });
       onSaved();
     } catch (err) {
       setError(err.response?.data?.errors?.[campo]?.[0]
@@ -50,7 +50,7 @@ export default function FormularioDecision({ titulo, detalle, campo, etiqueta, l
       </div>
       <div className={modal ? 'modal-footer' : 'd-flex gap-2'}>
         <button type="submit" className={modal ? 'btn btn-primary order-1' : 'btn btn-primary'}
-          disabled={guardando || !valor.trim()}>{guardando ? 'Guardando…' : 'Guardar'}</button>
+          disabled={guardando || !valor.trim()}>{guardando ? 'Guardando…' : textoGuardar}</button>
         <button type="button" className={modal ? 'btn btn-outline-secondary' : 'btn btn-secondary'}
           disabled={guardando} onClick={onClose}>Cancelar</button>
       </div>

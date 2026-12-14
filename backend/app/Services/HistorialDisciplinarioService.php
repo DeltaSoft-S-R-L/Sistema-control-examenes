@@ -9,11 +9,13 @@ use Illuminate\Database\Eloquent\Builder;
 
 class HistorialDisciplinarioService
 {
-    private static function expulsiones(int $idEstudiante): Builder
+    private static function registros(int $idEstudiante): Builder
     {
         return AuditLog::query()
-            ->where('entidad', 'expulsion')
-            ->where('accion', AccionAuditoria::REGISTRO_EXPULSION_ESTUDIANTE->value)
+            ->whereIn('accion', [
+                AccionAuditoria::REGISTRO_EXPULSION_ESTUDIANTE->value,
+                AccionAuditoria::REGISTRO_SUPLANTACION_ESTUDIANTE->value,
+            ])
             ->where(function (Builder $query) use ($idEstudiante) {
                 $query->whereJsonContains('informacion->id_estudiante', $idEstudiante)
                     ->orWhereJsonContains('informacion->id_estudiante', (string) $idEstudiante);
@@ -22,14 +24,14 @@ class HistorialDisciplinarioService
 
     public static function tieneAntecedentes(int $idEstudiante): bool
     {
-        return self::expulsiones($idEstudiante)->exists();
+        return self::registros($idEstudiante)->exists();
     }
 
     public static function antecedentes(int $idEstudiante): array
     {
         $antecedentes = [];
 
-        foreach (self::expulsiones($idEstudiante)->latest('fecha_hora')->orderByDesc('id_audit_log')->get() as $registro) {
+        foreach (self::registros($idEstudiante)->latest('fecha_hora')->orderByDesc('id_audit_log')->get() as $registro) {
             $motivo = MotivoExpulsion::tryFrom($registro->informacion['motivo'] ?? '');
             if ($motivo === null) {
                 continue;
@@ -39,7 +41,10 @@ class HistorialDisciplinarioService
                 'id' => (int) $registro->getKey(),
                 'motivo' => $motivo->value,
                 'etiqueta' => $motivo->etiqueta(),
-                'detalle' => $motivo === MotivoExpulsion::OTRO ? ($registro->informacion['descripcion'] ?? null) : null,
+                'detalle' => ($motivo === MotivoExpulsion::OTRO
+                    || $registro->accion === AccionAuditoria::REGISTRO_SUPLANTACION_ESTUDIANTE->value)
+                    ? ($registro->informacion['descripcion'] ?? null)
+                    : null,
                 'fecha_hora' => $registro->fecha_hora?->toIso8601String(),
             ];
         }

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\EnviarConfirmacionRegistro;
 use App\Models\Estudiante;
 use App\Models\Rol;
 use App\Models\Usuario;
@@ -17,7 +18,7 @@ class CuentaEstudianteService
      *
      * @return Usuario|null
      */
-    public function crearCuenta(Estudiante $estudiante): ?Usuario
+    public function crearCuenta(Estudiante $estudiante, bool $encolarConfirmacion = false): ?Usuario
     {
         $estudiante = Estudiante::query()
             ->lockForUpdate()
@@ -92,7 +93,11 @@ class CuentaEstudianteService
         // Vincular la cuenta con el estudiante.
         $estudiante->id_usuario = $usuario->id_usuario;
         $estudiante->save();
-        app(ConfirmacionRegistroService::class)->enviarAlConfirmar($usuario);
+        if ($encolarConfirmacion) {
+            EnviarConfirmacionRegistro::dispatch($usuario->id_usuario)->onConnection('database');
+        } else {
+            app(ConfirmacionRegistroService::class)->enviarAlConfirmar($usuario);
+        }
 
         return $usuario;
     }

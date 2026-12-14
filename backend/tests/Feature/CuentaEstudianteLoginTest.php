@@ -526,6 +526,11 @@ public function test_importar_csv_dos_veces_no_duplica_cuenta(): void
             'ya_asociados' => 1,
             'errores' => [],
         ]);
+        Mail::assertNothingSent();
+        $this->assertDatabaseCount('jobs', 1);
+        $this->artisan('queue:work', ['connection' => 'database', '--once' => true])->assertSuccessful();
+        $this->assertDatabaseCount('jobs', 0);
+
         Mail::assertSent(ConfirmacionRegistroMail::class, fn ($mail) => $mail->hasTo('ana.duplicados@example.com'));
         Mail::assertSentCount(1);
 

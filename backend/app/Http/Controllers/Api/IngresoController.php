@@ -16,6 +16,7 @@ use App\Models\Ingreso;
 use App\Models\IntentoIngreso;
 use App\Services\AmbienteValidacionService;
 use App\Services\AuditService;
+use App\Services\SuplantacionService;
 use App\Services\HabilitacionService;
 use App\Services\ControladorAccesoService;
 use Illuminate\Database\QueryException;
@@ -280,8 +281,7 @@ class IngresoController extends Controller
         // 5.1 Validar correspondencia de ambiente asignado vs actual (ING-04 / S4-ING04-01 / S4-ING04-02 / S4-ING04-03)
         $validacionAmbiente = $ambienteService->validarCorrespondencia(
             $habilitacion,
-            (int) $validated['id_asignacion_ambiente'],
-            (int) $idUsuario
+            (int) $validated['id_asignacion_ambiente']
         );
 
         if (!$validacionAmbiente['valido']) {
@@ -291,6 +291,13 @@ class IngresoController extends Controller
                 'error'             => CodigoErrorVerificacion::AULA_INCORRECTA->value,
                 'ambiente_asignado' => $validacionAmbiente['ambiente_asignado'],
                 'estudiante'        => VerificacionResource::datosEstudiante($habilitacion->estudiante),
+                'confirmacion_suplantacion' => SuplantacionService::token(
+                    $request->user(),
+                    (int) $habilitacion->id_estudiante,
+                    (int) $habilitacion->id_examen,
+                    (int) $validated['id_asignacion_ambiente'],
+                    CodigoErrorVerificacion::AULA_INCORRECTA->value
+                ),
             ], 422);
         }
 
@@ -366,8 +373,7 @@ class IngresoController extends Controller
 
                 $validacionAmbienteActual = $ambienteService->validarCorrespondencia(
                     $habilitacionActual,
-                    (int) $validated['id_asignacion_ambiente'],
-                    (int) $idUsuario
+                    (int) $validated['id_asignacion_ambiente']
                 );
                 if (!$validacionAmbienteActual['valido']) {
                     return response()->json([
@@ -376,6 +382,13 @@ class IngresoController extends Controller
                         'error' => CodigoErrorVerificacion::AULA_INCORRECTA->value,
                         'ambiente_asignado' => $validacionAmbienteActual['ambiente_asignado'],
                         'estudiante' => VerificacionResource::datosEstudiante($habilitacionActual->estudiante),
+                        'confirmacion_suplantacion' => SuplantacionService::token(
+                            $request->user(),
+                            (int) $habilitacionActual->id_estudiante,
+                            (int) $habilitacionActual->id_examen,
+                            (int) $validated['id_asignacion_ambiente'],
+                            CodigoErrorVerificacion::AULA_INCORRECTA->value
+                        ),
                     ], 422);
                 }
 
