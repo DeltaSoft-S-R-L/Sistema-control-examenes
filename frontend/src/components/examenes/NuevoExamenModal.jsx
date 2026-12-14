@@ -17,6 +17,8 @@ export default function NuevoExamenModal({ isOpen, onClose, onSuccess, idAsignat
 
   const [asignaturas, setAsignaturas] = useState([]);
   const [ambientes, setAmbientes] = useState([]);
+  const [errorAmbientes, setErrorAmbientes] = useState(null);
+  const [cargandoAmbientes, setCargandoAmbientes] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -29,6 +31,8 @@ export default function NuevoExamenModal({ isOpen, onClose, onSuccess, idAsignat
   }, [isOpen, idAsignaturaInicial]);
 
   const cargarCatalogos = async () => {
+    setCargandoAmbientes(true);
+    setErrorAmbientes(null);
     const [resAsig, resAmb] = await Promise.allSettled([
       api.get('/asignaturas'),
       api.get('/ambientes'),
@@ -47,7 +51,9 @@ export default function NuevoExamenModal({ isOpen, onClose, onSuccess, idAsignat
     } else {
       setAmbientes([]);
       console.error('Error al cargar ambientes:', resAmb.reason);
+      setErrorAmbientes('No se pudieron cargar los ambientes. Recargue la página e inténtelo de nuevo.');
     }
+    setCargandoAmbientes(false);
   };
 
   const handleChange = (e) => {
@@ -218,7 +224,11 @@ export default function NuevoExamenModal({ isOpen, onClose, onSuccess, idAsignat
                     className="border rounded p-2 bg-white"
                     style={{ maxHeight: '140px', overflowY: 'auto' }}
                   >
-                    {ambientes.length === 0 ? (
+                    {cargandoAmbientes ? (
+                      <span className="text-muted small">Cargando ambientes...</span>
+                    ) : errorAmbientes ? (
+                      <span className="text-danger small">{errorAmbientes}</span>
+                    ) : ambientes.length === 0 ? (
                       <span className="text-muted small">No hay ambientes registrados.</span>
                     ) : (
                       ambientes.map((amb) => {
