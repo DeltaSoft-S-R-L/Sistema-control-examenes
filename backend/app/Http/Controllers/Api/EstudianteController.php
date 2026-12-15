@@ -70,13 +70,15 @@ private function esAdministrador(Request $request): bool
     }
 
     if ($rol === 'CONTROL_INGRESO') {
+        abort_unless($request->filled('id_examen'), 403);
         $filtro = $request->validate(['id_examen' => ['required', 'integer', 'exists:examen,id_examen']]);
         $idExamen = (int) $filtro['id_examen'];
         abort_unless($controladorAcceso->puedeAccederExamen((int) $usuario->id_usuario, $idExamen), 403);
         $asignaciones = $controladorAcceso->asignacionesAmbiente((int) $usuario->id_usuario, $idExamen);
         $query->whereHas('habilitaciones', fn ($habilitaciones) => $habilitaciones
             ->where('id_examen', $idExamen)
-            ->whereIn('id_asignacion_ambiente', $asignaciones));
+            ->where(fn ($aulas) => $aulas->whereNull('id_asignacion_ambiente')
+                ->orWhereIn('id_asignacion_ambiente', $asignaciones)));
     }
 
 

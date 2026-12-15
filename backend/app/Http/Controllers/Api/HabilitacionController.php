@@ -15,6 +15,7 @@ use App\Models\Examen;
 use App\Services\AuditService;
 use App\Services\ControladorAccesoService;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 class HabilitacionController extends Controller
 {
@@ -142,14 +143,12 @@ class HabilitacionController extends Controller
                 'ingreso as tiene_expulsion' => fn ($ingreso) => $ingreso->has('expulsion'),
             ])
             ->where('id_examen', $idExamen)
-            ->whereHas('estudiante', function ($estudiantes) use ($usuario, $esDocente, $idExamen, $controladorAcceso) {
-                if (!$esDocente) {
-                    $asignaciones = $controladorAcceso->asignacionesAmbiente((int) $usuario->id_usuario, $idExamen);
-                    $estudiantes->whereHas('habilitaciones', fn ($habilitaciones) => $habilitaciones
-                        ->where('id_examen', $idExamen)
-                        ->whereIn('id_asignacion_ambiente', $asignaciones));
-                    return;
-                }
+            ->when(!$esDocente, function ($habilitaciones) use ($usuario, $idExamen, $controladorAcceso) {
+                $asignaciones = $controladorAcceso->asignacionesAmbiente((int) $usuario->id_usuario, $idExamen);
+                $habilitaciones->where(fn ($aulas) => $aulas->whereNull('id_asignacion_ambiente')
+                    ->orWhereIn('id_asignacion_ambiente', $asignaciones));
+            })
+            ->when($esDocente, fn ($habilitaciones) => $habilitaciones->whereHas('estudiante', function ($estudiantes) use ($usuario) {
                 $estudiantes->whereExists(function ($subquery) use ($usuario) {
                     $subquery->selectRaw('1')
                         ->from('docente_asignatura as da')
@@ -159,7 +158,7 @@ class HabilitacionController extends Controller
                         ->whereColumn('ex.id_examen', 'habilitacion.id_examen')
                         ->where('da.id_usuario', $usuario->id_usuario);
                 });
-            });
+            }));
 
         if (!empty($datos['estado'])) {
             $query->where('estado', $datos['estado']);
@@ -183,6 +182,81 @@ class HabilitacionController extends Controller
                 return $habilitacion->makeHidden(['tiene_ingreso', 'tiene_expulsion']);
             }
         ));
+    }
+
+    public function distribuirAulas(Request $request, int $examen)
+    {
+        $usuario = $request->user();
+        $confirmar = $request->isMethod('POST');
+        $firma = $confirmar ? $request->validate(['firma' => ['required', 'string', 'size:64']])['firma'] : null;
+
+        return DB::transaction(function () use ($usuario, $examen, $confirmar, $firma) {
+            $examen = Examen::query()->deDocente($usuario)->whereKey($examen)->lockForUpdate()->first();
+            abort_unless($examen, 403, 'No tiene permisos para distribuir estudiantes de este examen.');
+            abort_if(in_array($examen->estado, ['CANCELADO', 'FINALIZADO'], true), 409, 'El examen ya no admite distribución.');
+
+            $aulas = $examen->asignacionesAmbiente()->with('ambiente')
+                ->orderBy('id_asignacion_ambiente')->lockForUpdate()->get();
+            abort_if($aulas->isEmpty(), 422, 'Asigne al menos un aula al examen.');
+
+            $habilitaciones = $examen->habilitaciones()->with('estudiante')
+                ->orderBy('id_habilitacion')->lockForUpdate()->get();
+            abort_if(DB::table('ingreso')->where('id_examen', $examen->id_examen)->exists(),
+                409, 'La distribución se debe realizar antes del primer ingreso.');
+
+            $carreras = DB::table('docente_asignatura')
+                ->where('id_usuario', $usuario->id_usuario)
+                ->where('id_asignatura', $examen->id_asignatura)
+                ->pluck('id_carrera');
+            $pendientes = $habilitaciones->filter(fn (Habilitacion $hab) =>
+                $hab->id_asignacion_ambiente === null && $hab->estado === 'HABILITADO'
+                && $hab->estudiante?->estado === 'ACTIVO'
+                && $carreras->contains($hab->estudiante->id_carrera))
+                ->sortBy(fn (Habilitacion $hab) => [
+                    Str::lower(Str::ascii($hab->estudiante->apellido)),
+                    Str::lower(Str::ascii($hab->estudiante->nombre)),
+                    $hab->id_estudiante,
+                ])->values();
+
+            $ocupados = $habilitaciones->whereNotNull('id_asignacion_ambiente')->countBy('id_asignacion_ambiente');
+            $offset = 0;
+            $propuesta = $aulas->map(function ($aula) use ($pendientes, $ocupados, &$offset) {
+                $id = $aula->id_asignacion_ambiente;
+                $capacidad = (int) $aula->ambiente->capacidad;
+                $asignados = $ocupados->get($id, 0);
+                $estudiantes = $pendientes->slice($offset, max(0, $capacidad - $asignados));
+                $offset += $estudiantes->count();
+
+                return [
+                    'id_asignacion_ambiente' => $id,
+                    'aula' => $aula->ambiente->nombre,
+                    'capacidad' => $capacidad,
+                    'asignados' => $asignados,
+                    'estudiantes' => $estudiantes->map(fn (Habilitacion $hab) => [
+                        'id_habilitacion' => $hab->id_habilitacion,
+                        'nombre' => trim($hab->estudiante->apellido.' '.$hab->estudiante->nombre),
+                    ])->values()->all(),
+                ];
+            });
+            $faltantes = $pendientes->count() - $offset;
+            $firmaActual = hash('sha256', $propuesta->toJson());
+            if (!$confirmar) {
+                return response()->json(['aulas' => $propuesta, 'faltantes' => $faltantes, 'total' => $offset, 'firma' => $firmaActual]);
+            }
+
+            abort_if($faltantes > 0, 422, 'No hay cupos suficientes para todos los estudiantes pendientes.');
+            abort_unless(hash_equals($firmaActual, $firma), 409, 'La lista o los cupos cambiaron. Vuelva a generar la propuesta.');
+
+            foreach ($propuesta as $aula) {
+                $ids = array_column($aula['estudiantes'], 'id_habilitacion');
+                if ($ids !== []) {
+                    $examen->habilitaciones()->whereKey($ids)->whereNull('id_asignacion_ambiente')
+                        ->update(['id_asignacion_ambiente' => $aula['id_asignacion_ambiente']]);
+                }
+            }
+
+            return response()->json(['message' => 'Distribución guardada.', 'asignados' => $offset]);
+        });
     }
 
     public function store(StoreHabilitacionRequest $request)

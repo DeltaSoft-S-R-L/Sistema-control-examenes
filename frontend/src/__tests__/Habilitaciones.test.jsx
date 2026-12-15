@@ -24,19 +24,24 @@ describe('vista unificada de estudiantes docentes', () => {
     localStorage.setItem('usuario', JSON.stringify({ rol: 'DOCENTE' }));
     mockGet.mockReset();
     mockPatch.mockReset();
-    mockGet.mockImplementation((path) => {
+    mockGet.mockImplementation((path, config) => {
       if (path === '/examenes') {
-        return Promise.resolve({ data: [{ id_examen: 7, id_asignatura: 3, nombre: 'Parcial de prueba', fecha: '2026-12-15' }] });
+        return Promise.resolve({ data: config?.params.id_asignatura === '4'
+          ? [{ id_examen: 8, id_asignatura: 4, nombre: 'Parcial de otra materia' }]
+          : [{ id_examen: 7, id_asignatura: 3, nombre: 'Parcial de prueba', fecha: '2026-12-15' }] });
       }
       if (path === '/docente/mis-materias') {
-        return Promise.resolve({ data: { materias: [{ id_asignatura: 3, codigo: 'MAT-03', asignatura: 'Materia tres' }] } });
+        return Promise.resolve({ data: { materias: [
+          { id_asignatura: 3, codigo: 'MAT-03', asignatura: 'Materia tres' },
+          { id_asignatura: 4, codigo: 'MAT-04', asignatura: 'Materia cuatro' },
+        ] } });
       }
       if (path === '/estudiantes') {
         return Promise.resolve({
           data: {
             data: [{
               id_estudiante: 12,
-              codigo_universitario: 'SIS-12',
+              codigo_universitario: config?.params.id_asignatura === 4 ? 'SIS-MATERIA-4' : 'SIS-12',
               ci: '1234567',
               nombre: 'Ana',
               apellido: 'Prueba',
@@ -80,16 +85,34 @@ describe('vista unificada de estudiantes docentes', () => {
     expect(mockGet.mock.calls.some(([ruta]) => ruta === '/habilitaciones')).toBe(false);
     expect(screen.queryByRole('columnheader', { name: 'Aula asignada' })).not.toBeInTheDocument();
 
+    await screen.findByRole('option', { name: /Parcial de prueba/ });
     fireEvent.change(screen.getByLabelText('Examen'), { target: { value: '7' } });
-    expect(screen.getByLabelText('Materia')).toHaveValue('');
+    expect(screen.getByLabelText('Materia')).toHaveValue('3');
     expect(await screen.findByText('Aula 4')).toBeInTheDocument();
     expect(mockGet).toHaveBeenCalledWith('/estudiantes', { params: { page: 1, estado: 'ACTIVO', id_asignatura: 3 } });
+  });
+
+  it('carga exámenes y estudiantes de la misma materia al entrar por enlace y al cambiarla', async () => {
+    render(<MemoryRouter initialEntries={['/habilitaciones?id_asignatura=3']}><Habilitaciones /></MemoryRouter>);
+    await screen.findByRole('option', { name: /Parcial de prueba/ });
+    fireEvent.change(screen.getByLabelText('Examen'), { target: { value: '7' } });
+    expect(await screen.findByText('Aula 4')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Materia'), { target: { value: '4' } });
+    expect(await screen.findByRole('option', { name: /Parcial de otra materia/ })).toBeInTheDocument();
+    expect(await screen.findByText('SIS-MATERIA-4')).toBeInTheDocument();
+    expect(screen.getByLabelText('Examen')).toHaveValue('');
+    expect(screen.queryByRole('option', { name: /Parcial de prueba/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('SIS-12')).not.toBeInTheDocument();
+    expect(mockGet).toHaveBeenCalledWith('/examenes', expect.objectContaining({ params: { per_page: 100, id_asignatura: '4' } }));
+    expect(mockGet).toHaveBeenCalledWith('/estudiantes', { params: { page: 1, id_asignatura: 4 } });
   });
 
   it('muestra foto, aula y acciones en una sola tabla y filtra por estado', async () => {
     render(<MemoryRouter><Habilitaciones /></MemoryRouter>);
 
-    fireEvent.change(await screen.findByLabelText('Examen'), { target: { value: '7' } });
+    await screen.findByRole('option', { name: /Parcial de prueba/ });
+    fireEvent.change(screen.getByLabelText('Examen'), { target: { value: '7' } });
 
     expect(await screen.findByText('Aula 4')).toBeInTheDocument();
     expect(screen.getByText('Válida')).toBeInTheDocument();
@@ -155,7 +178,7 @@ describe('vista unificada de estudiantes docentes', () => {
         return Promise.resolve({ data: [{ id_examen: 7, id_asignatura: 3, nombre: 'Parcial de prueba', requiere_foto: true }] });
       }
       if (path === '/docente/mis-materias') {
-        return Promise.resolve({ data: { materias: [] } });
+        return Promise.resolve({ data: { materias: [{ id_asignatura: 3, codigo: 'MAT-03', asignatura: 'Materia tres' }] } });
       }
       if (path === '/estudiantes') {
         return Promise.resolve({ data: { data: [
@@ -169,7 +192,8 @@ describe('vista unificada de estudiantes docentes', () => {
     });
 
     render(<MemoryRouter><Habilitaciones /></MemoryRouter>);
-    fireEvent.change(await screen.findByLabelText('Examen'), { target: { value: '7' } });
+    await screen.findByRole('option', { name: /Parcial de prueba/ });
+    fireEvent.change(screen.getByLabelText('Examen'), { target: { value: '7' } });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('2 estudiantes visibles no tienen una fotografía aprobada.');
     expect(screen.getByText('Requerida: sin foto')).toBeInTheDocument();
@@ -181,7 +205,7 @@ describe('vista unificada de estudiantes docentes', () => {
       if (path === '/examenes') {
         return Promise.resolve({ data: [{ id_examen: 7, id_asignatura: 3, nombre: 'Parcial de prueba', requiere_foto: false }] });
       }
-      if (path === '/docente/mis-materias') return Promise.resolve({ data: { materias: [] } });
+      if (path === '/docente/mis-materias') return Promise.resolve({ data: { materias: [{ id_asignatura: 3, codigo: 'MAT-03', asignatura: 'Materia tres' }] } });
       if (path === '/estudiantes') {
         return Promise.resolve({ data: { data: [
           { id_estudiante: 13, codigo_universitario: 'SIS-13', nombre: 'Luis', apellido: 'SinFoto', foto: null },
@@ -192,7 +216,8 @@ describe('vista unificada de estudiantes docentes', () => {
     });
 
     render(<MemoryRouter><Habilitaciones /></MemoryRouter>);
-    fireEvent.change(await screen.findByLabelText('Examen'), { target: { value: '7' } });
+    await screen.findByRole('option', { name: /Parcial de prueba/ });
+    fireEvent.change(screen.getByLabelText('Examen'), { target: { value: '7' } });
 
     expect(await screen.findByText('Sin fotografía')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

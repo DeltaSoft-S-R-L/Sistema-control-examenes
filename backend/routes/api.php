@@ -236,6 +236,7 @@ Route::get('/docente/mis-materias', [
     |--------------------------------------------------------------------------
     */
     Route::middleware('role:DOCENTE')->group(function () {
+        Route::match(['get', 'post'], '/examenes/{examen}/distribucion-aulas', [HabilitacionController::class, 'distribuirAulas']);
         Route::get('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'show']);
         // El controlador limita al docente a sus materias y carreras asignadas.
         Route::patch('/habilitaciones/{habilitacione}', [HabilitacionController::class, 'update']);

@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../services/api';
-import { useSearchParams } from 'react-router-dom';
 import FormularioDecision from '../components/FormularioDecision';
 import { ROLES, tieneRol } from '../utils/auth';
 import MotivoInhabilitacionModal from '../components/habilitaciones/MotivoInhabilitacionModal';
 import RevocarHabilitacionModal from '../components/habilitaciones/RevocarHabilitacionModal';
 import ImportarEstudiantesModal from '../components/estudiantes/ImportarEstudiantesModal';
+import DistribuirAulasModal from '../components/habilitaciones/DistribuirAulasModal';
 import { eliminarDecisionesOffline, guardarCacheOffline, guardarDecisionOffline, leerCacheOffline, listarDecisionesOffline } from '../services/offlineHabilitaciones';
 import { getUsuario } from '../utils/auth';
+import useMateriaEnRuta from '../utils/useMateriaEnRuta';
 
 const obtenerDatos = (respuesta) => respuesta.data.data || respuesta.data || [];
 const estadoNormalizado = (habilitacion) => String(habilitacion?.estado || '').trim().toUpperCase();
@@ -38,8 +39,8 @@ export default function Habilitaciones() {
   const [habilitaciones, setHabilitaciones] = useState([]);
   const solicitudEstudiantes = useRef(0);
   const solicitudHabilitaciones = useRef(0);
-  const [idExamen, setIdExamen] = useState('');
-  const [idMateria, setIdMateria] = useState('');
+  const [examenSeleccionado, setExamenSeleccionado] = useState(null);
+  const [mostrarDistribucion, setMostrarDistribucion] = useState(false);
   const [seleccionados, setSeleccionados] = useState([]);
   const [buscar, setBuscar] = useState('');
   const [terminoAplicado, setTerminoAplicado] = useState('');
@@ -60,8 +61,8 @@ export default function Habilitaciones() {
   const [decisionesPendientes, setDecisionesPendientes] = useState(0);
   const [conexionDisponible, setConexionDisponible] = useState(navigator.onLine);
   const esDocente = tieneRol(ROLES.DOCENTE);
-  const [paramsUrl] = useSearchParams();
-  const materiaEnlace = esDocente ? paramsUrl.get('id_asignatura') : null;
+  const [idMateria, cambiarMateria] = useMateriaEnRuta(materiasDocente, esDocente);
+  const idExamen = examenSeleccionado?.idMateria === idMateria ? examenSeleccionado.id : '';
   const usuarioActual = getUsuario();
 
   const actualizarPendientes = useCallback(async () => {
@@ -104,9 +105,8 @@ export default function Habilitaciones() {
   const cerrarMotivoInhabilitacion = useCallback(() => setEstudianteMotivo(null), []);
 
   const cargarExamenes = async (signal) => {
+    const params = { per_page: 100, ...(idMateria ? { id_asignatura: idMateria } : {}) };
     try {
-      const params = { per_page: 100 };
-      if (materiaEnlace) params.id_asignatura = materiaEnlace;
       const respuesta = await api.get('/examenes', { params, signal });
       if (!signal.aborted) {
         setExamenes(obtenerDatos(respuesta));
@@ -114,7 +114,8 @@ export default function Habilitaciones() {
       }
     } catch (error) {
       if (signal.aborted) return;
-      const cache = await leerCacheOffline(claveOffline(getUsuario(), 'examenes', { per_page: 100, ...(materiaEnlace ? { id_asignatura: materiaEnlace } : {}) }));
+      const cache = await leerCacheOffline(claveOffline(getUsuario(), 'examenes', params));
+      if (signal.aborted) return;
       if (cache) { setExamenes(cache); return; }
       console.error('Error al obtener exámenes:', error);
       setMensaje({ tipo: 'danger', texto: 'No se pudieron cargar los exámenes.' });
@@ -126,7 +127,10 @@ export default function Habilitaciones() {
     [examenes, idExamen],
   );
   const idAsignaturaExamen = examenActual?.id_asignatura ? Number(examenActual.id_asignatura) : null;
-  const idAsignaturaConsulta = idExamen ? idAsignaturaExamen : Number(idMateria) || null;
+  const idAsignaturaConsulta = esDocente ? Number(idMateria) || null : idAsignaturaExamen;
+  const examenesVisibles = esDocente
+    ? examenes.filter((examen) => String(examen.id_asignatura) === idMateria)
+    : examenes;
   const consultandoEstudiantes = Boolean(idExamen || idMateria);
   const columnas = idExamen ? 10 : 6;
 
@@ -151,6 +155,7 @@ export default function Habilitaciones() {
       if (numeroSolicitud !== solicitudEstudiantes.current) return;
       console.error('Error al obtener estudiantes:', error);
       const cache = await leerCacheOffline(claveOffline(usuarioActual, 'estudiantes', { page: paginaActual, ...(soloActivos ? { estado: 'ACTIVO' } : {}), ...(termino ? { buscar: termino } : {}), ...(idAsignatura ? { id_asignatura: idAsignatura } : {}), id_examen: idExamen || '' }));
+      if (numeroSolicitud !== solicitudEstudiantes.current) return;
       if (cache) { setEstudiantes(cache.estudiantes); setTotalPaginas(cache.last_page); return; }
       setEstudiantes([]);
       setMensaje({ tipo: 'danger', texto: 'No se pudieron cargar los estudiantes.' });
@@ -161,11 +166,13 @@ export default function Habilitaciones() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setIdExamen('');
+    cambiarExamen('');
     setExamenes([]);
-    cargarExamenes(controller.signal);
+    setBuscar('');
+    setTerminoAplicado('');
+    if (!esDocente || idMateria) cargarExamenes(controller.signal);
     return () => controller.abort();
-  }, [materiaEnlace]);
+  }, [esDocente, idMateria]);
 
   useEffect(() => {
     if (!esDocente) return undefined;
@@ -268,21 +275,21 @@ export default function Habilitaciones() {
   ));
   const paginaSeleccionada = idsSeleccionables.length > 0 && idsSeleccionables.every((id) => seleccionados.includes(id));
 
-  const cambiarConsulta = (examen, materia) => {
+  function cambiarExamen(examen) {
     solicitudEstudiantes.current += 1;
     solicitudHabilitaciones.current += 1;
     setAutorizacion(null);
-    setIdExamen(examen);
-    setIdMateria(materia);
+    setExamenSeleccionado(examen ? { id: examen, idMateria } : null);
+    setMostrarDistribucion(false);
     setEstudiantes([]);
     setHabilitaciones([]);
-    setLoading(Boolean(examen || materia));
+    setLoading(Boolean(examen || idMateria));
     setCargandoHabilitaciones(Boolean(examen));
     setPagina(1);
     setSeleccionados([]);
     setFiltroEstado('TODOS');
     setMensaje(null);
-  };
+  }
 
   const alternarEstudiante = (id) => {
     const idNormalizado = Number(id);
@@ -544,8 +551,8 @@ export default function Habilitaciones() {
               <label htmlFor="materia-estudiantes" className="form-label fw-semibold">Materia</label>
               <select id="materia-estudiantes" className="form-select" value={idMateria}
                 disabled={guardando || cargandoMaterias}
-                onChange={(event) => cambiarConsulta('', event.target.value)}>
-                <option value="">{cargandoMaterias ? 'Cargando materias...' : 'Seleccione una materia'}</option>
+                onChange={(event) => cambiarMateria(event.target.value)}>
+                <option value="" disabled>{cargandoMaterias ? 'Cargando materias...' : 'Seleccione una materia'}</option>
                 {materiasDocente.map((materia) => (
                   <option key={materia.id_asignatura} value={materia.id_asignatura}>
                     {materia.codigo} — {materia.asignatura}
@@ -557,9 +564,9 @@ export default function Habilitaciones() {
           <div className="col-12 col-md-6 col-xl-3">
             <label htmlFor="examen" className="form-label fw-semibold">Examen</label>
             <select id="examen" className="form-select" value={idExamen}
-              onChange={(event) => cambiarConsulta(event.target.value, '')} disabled={guardando}>
+              onChange={(event) => cambiarExamen(event.target.value)} disabled={guardando}>
               <option value="">Seleccione un examen</option>
-              {examenes.map((examen) => (
+              {examenesVisibles.map((examen) => (
                 <option key={examen.id_examen} value={examen.id_examen}>
                   {examen.nombre} — {String(examen.fecha || '').slice(0, 10)}
                 </option>
@@ -597,6 +604,12 @@ export default function Habilitaciones() {
               {idExamen && <p className="text-muted small mb-0">Marque estudiantes pendientes para habilitarlos.</p>}
             </div>
             <div className="d-flex flex-wrap gap-2">
+              {esDocente && idExamen && (
+                <button type="button" className="btn btn-outline-primary" disabled={guardando}
+                  onClick={() => setMostrarDistribucion(true)}>
+                  Distribuir por apellido
+                </button>
+              )}
               {idExamen && <select
                 className="form-select"
                 aria-label="Filtrar por estado de habilitación"
@@ -666,7 +679,8 @@ export default function Habilitaciones() {
                     const asistencia = estadoVisible(habilitacion);
                     const distintivo = estadosExamen[asistencia] || { etiqueta: asistencia, clase: 'secondary' };
                     const inhabilitado = asistencia === 'NO_HABILITADO';
-                    const puedeInhabilitar = estado === 'HABILITADO' && asistencia !== 'EXPULSADO';
+                    const puedeGestionar = esDocente || Boolean(habilitacion?.id_asignacion_ambiente);
+                    const puedeInhabilitar = puedeGestionar && estado === 'HABILITADO' && asistencia !== 'EXPULSADO';
                     const pendiente = !habilitacion;
                     const foto = estudiante.foto || habilitacion?.estudiante?.foto;
                     const estadoFoto = String(foto?.estado_validacion || '').trim().toLowerCase();
@@ -702,7 +716,7 @@ export default function Habilitaciones() {
                     </td>
                     <td>{estudiante.nombre} {estudiante.apellido}</td>
                     <td className="text-muted">{estudiante.correo || '-'}</td>
-                    {idExamen && <td>{aula?.nombre || aula?.nombre_ambiente || aula?.codigo || '—'}</td>}
+                    {idExamen && <td>{aula?.nombre || aula?.nombre_ambiente || aula?.codigo || 'Sin aula asignada'}</td>}
                     <td>
                       {!idExamen ? (estudiante.estado || '—') : (
                         <span className={`badge text-bg-${distintivo.clase}`}>{distintivo.etiqueta}</span>
@@ -714,7 +728,7 @@ export default function Habilitaciones() {
                       )}
                     </td>
                     <td className="text-end pe-4">
-                      {inhabilitado && (
+                      {inhabilitado && puedeGestionar && (
                         <>
                           <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setEstudianteMotivo({ estudiante, habilitacion })}>
                             Ver motivo
@@ -799,6 +813,18 @@ export default function Habilitaciones() {
         materias={materiasDocente}
         cargandoMaterias={cargandoMaterias}
       />
+      {mostrarDistribucion && idExamen && (
+        <DistribuirAulasModal
+          key={idExamen}
+          idExamen={idExamen}
+          onCerrar={() => setMostrarDistribucion(false)}
+          onGuardado={({ asignados }) => {
+            setMostrarDistribucion(false);
+            setMensaje({ tipo: 'success', texto: `Distribución guardada. Estudiantes asignados: ${asignados}.` });
+            cargarHabilitaciones();
+          }}
+        />
+      )}
     </div>
   );
 }
