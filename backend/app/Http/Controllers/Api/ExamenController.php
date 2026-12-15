@@ -229,7 +229,12 @@ class ExamenController extends Controller
                         ->with('ambiente');
                 },
                 'habilitaciones' => function ($habilitaciones) use ($ambientesPermitidos) {
-                    $habilitaciones->whereIn('id_asignacion_ambiente', $ambientesPermitidos)
+                    $habilitaciones->where(function ($query) use ($ambientesPermitidos) {
+                        $query->whereIn('id_asignacion_ambiente', $ambientesPermitidos)
+                            // Sin aula específica, el estudiante puede ingresar
+                            // por cualquiera de los ambientes del examen.
+                            ->orWhereNull('id_asignacion_ambiente');
+                    })
                         ->with('estudiante');
                 },
             ]);

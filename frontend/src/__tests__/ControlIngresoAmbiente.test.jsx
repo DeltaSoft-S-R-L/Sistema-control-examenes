@@ -9,6 +9,13 @@ import StudentCard from '../components/estudiantes/StudentCard';
 import api from '../services/api';
 
 vi.mock('../services/api', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
+vi.mock('../services/offlineHabilitaciones', () => ({
+  eliminarDecisionesOffline: vi.fn().mockResolvedValue(undefined),
+  guardarCacheOffline: vi.fn().mockResolvedValue(undefined),
+  leerCacheOffline: vi.fn().mockResolvedValue(null),
+  guardarIngresoOffline: vi.fn().mockResolvedValue({ client_id: 'offline-test' }),
+  listarIngresosOffline: vi.fn().mockResolvedValue([]),
+}));
 
 describe('HU-179: tarjeta ámbar por discrepancia de aula', () => {
   beforeEach(() => {
@@ -115,7 +122,7 @@ describe('Issue #240: alcance del personal de control en puerta', () => {
 
   it('muestra solo el catálogo autorizado y permite alternar entre sus dos ámbitos', async () => {
     const user = userEvent.setup();
-    render(<MemoryRouter initialEntries={['/control-ingreso']}><RutaControlIngreso /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/control-ingreso']}><RutaControlIngreso metodoInicial="ci_sis" /></MemoryRouter>);
     await screen.findByRole('option', { name: 'Aula A' });
 
     const examen = screen.getByRole('combobox', { name: /sesión de examen/i });
@@ -129,7 +136,41 @@ describe('Issue #240: alcance del personal de control en puerta', () => {
     expect(ambiente).toHaveValue('20');
     expect(ambiente.options).toHaveLength(1);
     expect(screen.queryByRole('option', { name: 'Aula A' })).toBeNull();
-    expect(screen.getByRole('button', { name: /activar cámara del celular/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /verificar estudiante/i })).toBeEnabled();
+  });
+
+  it('muestra estudiantes de su ambiente y los habilitados para cualquier ambiente', async () => {
+    api.get.mockImplementation(async (url) => {
+      if (url === '/examenes') return { data: { data: examenesAsignados } };
+      if (url === '/examenes/1') return { data: { habilitaciones: [
+        {
+          id_habilitacion: 101,
+          id_asignacion_ambiente: 10,
+          estado: 'HABILITADO',
+          estudiante: { nombre: 'Ana', apellido: 'Asignada', ci: '123456', codigo_universitario: 'SIS-123' },
+        },
+        {
+          id_habilitacion: 102,
+          id_asignacion_ambiente: null,
+          estado: 'HABILITADO',
+          estudiante: { nombre: 'Luis', apellido: 'Sin Aula', ci: '654321', codigo_universitario: 'SIS-456' },
+        },
+        {
+          id_habilitacion: 103,
+          id_asignacion_ambiente: 99,
+          estado: 'HABILITADO',
+          estudiante: { nombre: 'Eva', apellido: 'Otra Sala', ci: '111111', codigo_universitario: 'SIS-789' },
+        },
+      ] } };
+      return { data: { data: [] } };
+    });
+
+    render(<MemoryRouter initialEntries={['/control-ingreso']}><RutaControlIngreso /></MemoryRouter>);
+
+    expect(await screen.findByText('Ana Asignada')).toBeInTheDocument();
+    expect(screen.getByText('Luis Sin Aula')).toBeInTheDocument();
+    expect(screen.getByText(/Cualquier ambiente/i)).toBeInTheDocument();
+    expect(screen.queryByText('Eva Otra Sala')).not.toBeInTheDocument();
   });
 
   it.each([
@@ -146,16 +187,20 @@ describe('Issue #240: alcance del personal de control en puerta', () => {
 
   it('abre un ámbito autorizado desde la URL y evita operar antes de cargarlo', async () => {
     render(<MemoryRouter initialEntries={['/control-ingreso?examen=2&ambiente=20']}>
-      <RutaControlIngreso />
+      <RutaControlIngreso metodoInicial="ci_sis" />
     </MemoryRouter>);
 
-    expect(screen.getByRole('button', { name: /activar cámara del celular/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /verificar estudiante/i })).toBeDisabled();
     await screen.findByRole('option', { name: 'Aula C' });
     expect(screen.getByRole('combobox', { name: /sesión de examen/i })).toHaveValue('2');
     expect(screen.getByRole('combobox', { name: /ambiente asignado/i })).toHaveValue('20');
+    await waitFor(() => expect(screen.getByRole('button', { name: /verificar estudiante/i })).toBeEnabled());
     await waitFor(() => {
       expect(api.get).toHaveBeenCalledWith('/habilitaciones', { params: { id_examen: '2', per_page: 1000 } });
-      expect(api.get.mock.calls.map(([ruta]) => ruta).sort()).toEqual(['/examenes', '/habilitaciones', '/ingresos?id_examen=2']);
+      const rutas = api.get.mock.calls.map(([ruta]) => ruta);
+      expect(rutas).toContain('/examenes');
+      expect(rutas).toContain('/ingresos?id_examen=2');
+      expect(rutas).toContain('/examenes/2');
     });
   });
 

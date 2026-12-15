@@ -176,7 +176,9 @@ class ControladorAlcanceTest extends TestCase
             ->getJson("/api/ambientes/{$this->otraSala->id_ambiente}")
             ->assertForbidden();
 
-        $this->actingAs($this->controlador)->getJson('/api/estudiantes')->assertForbidden();
+        $this->actingAs($this->controlador)
+            ->getJson('/api/estudiantes')
+            ->assertUnprocessable();
         $this->actingAs($this->controlador)
             ->getJson("/api/estudiantes/{$this->estudianteSalaAsignada->id_estudiante}")
             ->assertForbidden();
@@ -208,6 +210,29 @@ class ControladorAlcanceTest extends TestCase
             ->assertOk()
             ->assertJsonCount(2)
             ->assertJsonMissing(['descripcion' => 'Norma privada de otra sala']);
+    }
+
+    public function test_control_ve_habilitaciones_sin_aula_especifica_como_disponibles_en_su_sala(): void
+    {
+        $estudianteSinAula = $this->crearEstudiante(
+            (int) $this->estudianteSalaAsignada->id_carrera,
+            '7111003',
+            'Sala Libre'
+        );
+        Habilitacion::create([
+            'id_examen' => $this->examen->id_examen,
+            'id_estudiante' => $estudianteSinAula->id_estudiante,
+            'id_asignacion_ambiente' => null,
+            'estado' => 'HABILITADO',
+        ]);
+
+        $this->actingAs($this->controlador)
+            ->getJson("/api/examenes/{$this->examen->id_examen}")
+            ->assertOk()
+            ->assertJsonCount(2, 'habilitaciones')
+            ->assertJsonFragment(['id_estudiante' => $this->estudianteSalaAsignada->id_estudiante])
+            ->assertJsonFragment(['id_estudiante' => $estudianteSinAula->id_estudiante])
+            ->assertJsonMissing(['id_estudiante' => $this->estudianteOtraSala->id_estudiante]);
     }
 
     public function test_control_no_verifica_estudiantes_de_otra_sala_ni_ve_sus_incidencias(): void

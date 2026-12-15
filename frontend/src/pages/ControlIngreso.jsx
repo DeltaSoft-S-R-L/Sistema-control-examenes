@@ -23,6 +23,9 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
   const [examenes, setExamenes] = useState([]);
   const [ambitoDenegado, setAmbitoDenegado] = useState(false);
   const [examenSeleccionado, setExamenSeleccionado] = useState("");
+  const [estudiantesAsignados, setEstudiantesAsignados] = useState([]);
+  const [cargandoEstudiantesAsignados, setCargandoEstudiantesAsignados] = useState(false);
+  const [errorEstudiantesAsignados, setErrorEstudiantesAsignados] = useState(null);
   const [metodo, setMetodo] = useState(metodoInicial);
   const [tipoDocumento, setTipoDocumento] = useState("CI");
 
@@ -76,6 +79,7 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
   );
 
   const asignaciones = examenActual?.asignaciones_ambiente || [];
+  const esControlIngreso = operador?.rol === ROLES.CONTROL_INGRESO;
   const puedeOperar = Boolean(examenActual) &&
     (operador?.rol !== ROLES.CONTROL_INGRESO || asignaciones.some(
       (asignacion) => String(asignacion.id_asignacion_ambiente) === asignacionSeleccionada,
@@ -210,6 +214,44 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
       ambienteInicial ? String(ambienteInicial.id_asignacion_ambiente) : "",
     );
   }, [examenSeleccionado, examenes, ambienteSolicitado]);
+
+  useEffect(() => {
+    if (!esControlIngreso || !examenSeleccionado || !asignacionSeleccionada) {
+      setEstudiantesAsignados([]);
+      setCargandoEstudiantesAsignados(false);
+      setErrorEstudiantesAsignados(null);
+      return undefined;
+    }
+
+    let solicitudActiva = true;
+    setEstudiantesAsignados([]);
+    setCargandoEstudiantesAsignados(true);
+    setErrorEstudiantesAsignados(null);
+
+    api.get(`/examenes/${examenSeleccionado}`)
+      .then(({ data }) => {
+        if (!solicitudActiva) return;
+        const habilitaciones = Array.isArray(data?.habilitaciones) ? data.habilitaciones : [];
+        const idAmbienteSeleccionado = Number(asignacionSeleccionada);
+
+        setEstudiantesAsignados(habilitaciones.filter((habilitacion) => (
+          habilitacion.id_asignacion_ambiente == null
+          || Number(habilitacion.id_asignacion_ambiente) === idAmbienteSeleccionado
+        )));
+      })
+      .catch((error) => {
+        if (!solicitudActiva) return;
+        console.error("No se pudieron cargar los estudiantes asignados:", error);
+        setErrorEstudiantesAsignados("No se pudo cargar la lista de estudiantes asignados.");
+      })
+      .finally(() => {
+        if (solicitudActiva) setCargandoEstudiantesAsignados(false);
+      });
+
+    return () => {
+      solicitudActiva = false;
+    };
+  }, [esControlIngreso, examenSeleccionado, asignacionSeleccionada]);
 
   // Activar y detener el lector QR integrado.
   // QrScanner administra internamente el acceso y liberación de la cámara.
@@ -791,6 +833,47 @@ export default function ControlIngreso({ busqueda = "", ruta = "/control-ingreso
           </div>
         </div>
       </div>
+
+      {esControlIngreso && puedeOperar && (
+        <section className="card border-0 shadow-sm rounded-4 mb-3" aria-labelledby="estudiantes-asignados-titulo">
+          <div className="card-header bg-white border-0 px-3 pt-3 pb-1 d-flex align-items-center justify-content-between gap-2">
+            <h5 id="estudiantes-asignados-titulo" className="fw-bold mb-0">Estudiantes asignados</h5>
+            {!cargandoEstudiantesAsignados && !errorEstudiantesAsignados && (
+              <span className="badge text-bg-primary rounded-pill">{estudiantesAsignados.length}</span>
+            )}
+          </div>
+          <div className="card-body pt-2">
+            {cargandoEstudiantesAsignados ? (
+              <p className="text-muted small mb-0" role="status">Cargando estudiantes del ambiente...</p>
+            ) : errorEstudiantesAsignados ? (
+              <p className="text-danger small mb-0" role="alert">{errorEstudiantesAsignados}</p>
+            ) : estudiantesAsignados.length === 0 ? (
+              <p className="text-muted small mb-0">No hay estudiantes asignados a este ambiente.</p>
+            ) : (
+              <ul className="list-group list-group-flush">
+                {estudiantesAsignados.map((habilitacion) => {
+                  const estudiante = habilitacion.estudiante || {};
+                  const habilitado = String(habilitacion.estado || "").toUpperCase() === "HABILITADO";
+                  return (
+                    <li key={habilitacion.id_habilitacion} className="list-group-item px-0 py-2 d-flex justify-content-between align-items-center gap-2">
+                      <div className="min-w-0">
+                        <div className="fw-semibold text-break">{estudiante.nombre} {estudiante.apellido}</div>
+                        <div className="text-muted small">
+                          CI: {estudiante.ci || "—"} · SIS: {estudiante.codigo_universitario || "—"}
+                          {habilitacion.id_asignacion_ambiente == null && " · Cualquier ambiente"}
+                        </div>
+                      </div>
+                      <span className={`badge flex-shrink-0 ${habilitado ? "text-bg-success" : "text-bg-danger"}`}>
+                        {habilitado ? "Habilitado" : "Inhabilitado"}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </section>
+      )}
 
       {avisoSuplantacion && (
         <div className="alert alert-success" role="status">Suplantación registrada en el historial disciplinario.</div>
