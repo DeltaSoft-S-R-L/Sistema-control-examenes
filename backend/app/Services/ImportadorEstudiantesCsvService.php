@@ -23,9 +23,9 @@ class ImportadorEstudiantesCsvService
         'asignaturas',
     ];
 
-    public function verificar(UploadedFile $archivo, Usuario $usuario, ?int $idAsignaturaDestino): array
+    public function verificar(UploadedFile $archivo, Usuario $usuario, ?int $idAsignaturaDestino, ?int $idCarreraDestino = null): array
     {
-        $analisis = $this->analizar($archivo, $usuario, $idAsignaturaDestino);
+        $analisis = $this->analizar($archivo, $usuario, $idAsignaturaDestino, $idCarreraDestino);
         if (isset($analisis['error'])) {
             return $analisis;
         }
@@ -89,9 +89,9 @@ class ImportadorEstudiantesCsvService
         ];
     }
 
-    public function importar(UploadedFile $archivo, Usuario $usuario, ?int $idAsignaturaDestino): array
+    public function importar(UploadedFile $archivo, Usuario $usuario, ?int $idAsignaturaDestino, ?int $idCarreraDestino = null): array
     {
-        $analisis = $this->analizar($archivo, $usuario, $idAsignaturaDestino);
+        $analisis = $this->analizar($archivo, $usuario, $idAsignaturaDestino, $idCarreraDestino);
         if (isset($analisis['error'])) {
             return $analisis;
         }
@@ -122,6 +122,7 @@ class ImportadorEstudiantesCsvService
                         && !DB::table('docente_asignatura')
                             ->where('id_usuario', $usuario->id_usuario)
                             ->where('id_asignatura', $idAsignaturaDestino)
+                            ->where('id_carrera', $fila['carrera']->id_carrera)
                             ->exists()) {
                         throw new \RuntimeException('Ya no tienes autorización para importar en la materia seleccionada.');
                     }
@@ -158,7 +159,8 @@ class ImportadorEstudiantesCsvService
                     $idsImportar = $fila['asignaturas_importar']->pluck('id_asignatura')
                         ->map(fn ($id) => (int) $id)
                         ->all();
-                    $idsAsociados = DB::table('estudiante_asignatura')
+                    $idsAsociados = DB::table('padron_docente')
+                        ->where('id_docente', $usuario->id_usuario)
                         ->where('id_estudiante', $estudiante->id_estudiante)
                         ->whereIn('id_asignatura', $idsImportar)
                         ->pluck('id_asignatura')
@@ -171,6 +173,11 @@ class ImportadorEstudiantesCsvService
                     }
 
                     $estudiante->asignaturas()->syncWithoutDetaching($idsFaltantes);
+                    DB::table('padron_docente')->insertOrIgnore(array_map(fn ($idAsignatura) => [
+                        'id_docente' => $usuario->id_usuario,
+                        'id_asignatura' => $idAsignatura,
+                        'id_estudiante' => $estudiante->id_estudiante,
+                    ], $idsFaltantes));
 
                     if ($estudiante->id_usuario === null) {
                         app(CuentaEstudianteService::class)->crearCuenta($estudiante, encolarConfirmacion: true);
@@ -202,7 +209,7 @@ class ImportadorEstudiantesCsvService
         ];
     }
 
-    private function analizar(UploadedFile $archivo, Usuario $usuario, ?int $idAsignaturaDestino): array
+    private function analizar(UploadedFile $archivo, Usuario $usuario, ?int $idAsignaturaDestino, ?int $idCarreraDestino = null): array
     {
         $rol = strtoupper($usuario->rol?->nombre ?? '');
         if ($rol !== 'DOCENTE') {
@@ -219,6 +226,7 @@ class ImportadorEstudiantesCsvService
             $materiaAutorizada = DB::table('docente_asignatura')
                 ->where('id_usuario', $usuario->id_usuario)
                 ->where('id_asignatura', $idAsignaturaDestino)
+                ->when($idCarreraDestino !== null, fn ($query) => $query->where('id_carrera', $idCarreraDestino))
                 ->exists();
 
             if (!$materiaAutorizada) {
@@ -253,15 +261,17 @@ class ImportadorEstudiantesCsvService
         }
 
         $columnasAbreviadas = array_slice(self::COLUMNAS, 0, 6);
-        $formatoAbreviado = $rol === 'DOCENTE' && $encabezados === $columnasAbreviadas;
-        if ($encabezados !== self::COLUMNAS && !$formatoAbreviado) {
+        $formatoAbreviado = $encabezados === $columnasAbreviadas;
+        $columnasConCarrera = array_slice(self::COLUMNAS, 0, 7);
+        if ($encabezados !== self::COLUMNAS && $encabezados !== $columnasConCarrera && !$formatoAbreviado) {
             fclose($handle);
             return $this->error('El formato del archivo CSV no es válido.', 422, [
                 'columnas_esperadas' => self::COLUMNAS,
             ]);
         }
 
-        $datosDestino = [];
+        $codigoDestino = Asignatura::findOrFail($idAsignaturaDestino)->codigo;
+        $datosDestino = ['asignaturas' => $codigoDestino];
         if ($formatoAbreviado) {
             $carrerasAutorizadas = DB::table('docente_asignatura as da')
                 ->join('carrera_asignatura as ca', function ($join) {
@@ -271,6 +281,7 @@ class ImportadorEstudiantesCsvService
                 ->join('carrera as c', 'c.id_carrera', '=', 'ca.id_carrera')
                 ->where('da.id_usuario', $usuario->id_usuario)
                 ->where('da.id_asignatura', $idAsignaturaDestino)
+                ->when($idCarreraDestino !== null, fn ($query) => $query->where('da.id_carrera', $idCarreraDestino))
                 ->distinct()
                 ->limit(2)
                 ->pluck('c.codigo');
@@ -278,15 +289,12 @@ class ImportadorEstudiantesCsvService
             if ($carrerasAutorizadas->count() !== 1) {
                 fclose($handle);
                 return $this->error(
-                    'No se puede determinar una única carrera para la materia seleccionada. Usa el CSV completo con carrera y asignaturas.',
+                    'No se puede determinar una única carrera para la materia seleccionada. Incluye el código de carrera en el CSV.',
                     422
                 );
             }
 
-            $datosDestino = [
-                'carrera' => $carrerasAutorizadas->sole(),
-                'asignaturas' => Asignatura::findOrFail($idAsignaturaDestino)->codigo,
-            ];
+            $datosDestino['carrera'] = $carrerasAutorizadas->sole();
         }
 
         $filas = [];
@@ -300,6 +308,10 @@ class ImportadorEstudiantesCsvService
             }
             if (count(array_filter($valores, fn ($valor) => trim((string) $valor) !== '')) === 0) {
                 continue;
+            }
+
+            if ($encabezados === self::COLUMNAS && count($valores) === count($columnasConCarrera)) {
+                $valores[] = $codigoDestino;
             }
 
             if (count($valores) !== count($encabezados)) {
@@ -336,6 +348,11 @@ class ImportadorEstudiantesCsvService
             $carrera = Carrera::query()->where('codigo', $datos['carrera'])->first();
             if (!$carrera) {
                 $filas[] = $this->filaError($numeroFila, "La carrera {$datos['carrera']} no existe.", $datos);
+                continue;
+            }
+
+            if ($idCarreraDestino !== null && (int) $carrera->id_carrera !== $idCarreraDestino) {
+                $filas[] = $this->filaError($numeroFila, 'La carrera de la fila no coincide con la carrera de destino.', $datos);
                 continue;
             }
 
@@ -444,7 +461,8 @@ class ImportadorEstudiantesCsvService
                 : $asignaturas;
             $idsImportar = $asignaturasImportar->pluck('id_asignatura')->map(fn ($id) => (int) $id)->all();
             $idsYaAsociados = $estudianteExistente
-                ? DB::table('estudiante_asignatura')
+                ? DB::table('padron_docente')
+                    ->where('id_docente', $usuario->id_usuario)
                     ->where('id_estudiante', $estudianteExistente->id_estudiante)
                     ->whereIn('id_asignatura', $idsImportar)
                     ->pluck('id_asignatura')

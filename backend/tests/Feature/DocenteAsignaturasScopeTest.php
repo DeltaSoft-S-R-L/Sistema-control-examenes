@@ -106,6 +106,11 @@ class DocenteAsignaturasScopeTest extends TestCase
                 'estado' => 'ACTIVO',
             ]);
             $estudiante->asignaturas()->attach($materia->id_asignatura);
+            DB::table('padron_docente')->insert([
+                'id_docente' => $docente->id_usuario,
+                'id_estudiante' => $estudiante->id_estudiante,
+                'id_asignatura' => $materia->id_asignatura,
+            ]);
             $filtro = 'id_asignatura=' . $materia->id_asignatura;
             $total = $materia->is($ajena) ? 0 : 1;
 

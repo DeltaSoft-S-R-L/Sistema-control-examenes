@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class Estudiante extends Model
@@ -49,6 +50,21 @@ class Estudiante extends Model
             $q->where($columna, $valor)
               ->orWhereRaw("UPPER({$columna}) = ?", [$valor])
               ->orWhereRaw("REPLACE(UPPER({$columna}), ' ', '') = ?", [$valor]);
+        });
+    }
+
+    public function scopeEnPadronDocente(Builder $query, int $idDocente, ?int $idAsignatura = null): Builder
+    {
+        return $query->whereExists(function ($padron) use ($idDocente, $idAsignatura) {
+            $padron->selectRaw('1')->from('padron_docente as pd')
+                ->join('docente_asignatura as da', function ($join) {
+                    $join->on('da.id_usuario', '=', 'pd.id_docente')
+                        ->on('da.id_asignatura', '=', 'pd.id_asignatura')
+                        ->on('da.id_carrera', '=', 'estudiante.id_carrera');
+                })
+                ->whereColumn('pd.id_estudiante', 'estudiante.id_estudiante')
+                ->where('pd.id_docente', $idDocente)
+                ->when($idAsignatura !== null, fn ($filas) => $filas->where('pd.id_asignatura', $idAsignatura));
         });
     }
 

@@ -11,6 +11,8 @@ export default function ImportarEstudiantesModal({
 }) {
   const [archivo, setArchivo] = useState(null);
   const [idAsignatura, setIdAsignatura] = useState("");
+  const [idCarrera, setIdCarrera] = useState("");
+  const carrerasDestino = materias.find((materia) => String(materia.id_asignatura) === idAsignatura)?.carreras ?? [];
   const [error, setError] = useState("");
   const [verificando, setVerificando] = useState(false);
   const [previsualizacion, setPrevisualizacion] = useState(null);
@@ -21,6 +23,7 @@ export default function ImportarEstudiantesModal({
     if (mostrar) {
       setArchivo(null);
       setIdAsignatura("");
+      setIdCarrera("");
       setError("");
       setPrevisualizacion(null);
       setResultado(null);
@@ -63,6 +66,7 @@ export default function ImportarEstudiantesModal({
     if (esDocente && idAsignatura) {
       formData.append("id_asignatura", idAsignatura);
     }
+    if (esDocente && idCarrera) formData.append("id_carrera", idCarrera);
     return formData;
   };
 
@@ -263,6 +267,7 @@ export default function ImportarEstudiantesModal({
                       value={idAsignatura}
                       onChange={(e) => {
                         setIdAsignatura(e.target.value);
+                        setIdCarrera("");
                         setPrevisualizacion(null);
                         setResultado(null);
                         setError("");
@@ -276,6 +281,33 @@ export default function ImportarEstudiantesModal({
                         </option>
                       ))}
                     </select>
+                    {carrerasDestino.length > 1 && (
+                      <div className="mt-3">
+                        <label htmlFor="carrera-destino-importacion" className="form-label fw-semibold">
+                          Carrera de destino
+                        </label>
+                        <select
+                          id="carrera-destino-importacion"
+                          className="form-select"
+                          value={idCarrera}
+                          disabled={verificando || importando}
+                          onChange={(e) => {
+                            setIdCarrera(e.target.value);
+                            setPrevisualizacion(null);
+                            setResultado(null);
+                            setError("");
+                          }}
+                        >
+                          <option value="">Usar la carrera indicada en el CSV</option>
+                          {carrerasDestino.map((carrera) => (
+                            <option key={carrera.id_carrera} value={carrera.id_carrera}>
+                              {carrera.codigo} · {carrera.nombre}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="form-text">Selecciona una carrera si tu CSV no incluye esa columna.</div>
+                      </div>
+                    )}
                     {materias.length === 0 && !cargandoMaterias && (
                       <div className="form-text text-danger">
                         No tiene materias asignadas para importar estudiantes.
@@ -377,7 +409,7 @@ export default function ImportarEstudiantesModal({
                       </p>
 
                       <code className="small">
-                        ci,codigo_universitario,nombre,apellido,correo,estado,carrera,asignaturas
+                        ci,codigo_universitario,nombre,apellido,correo,estado,carrera
                       </code>
 
                       <p className="text-muted small mt-3 mb-2">
@@ -390,8 +422,8 @@ export default function ImportarEstudiantesModal({
                       {esDocente && (
                         <>
                           <p className="text-muted small mb-2">
-                            Si la materia de destino tiene una sola carrera asignada a tu cuenta,
-                            puedes usar este encabezado corto. El sistema completa la carrera y la materia.
+                            Usa este encabezado corto si seleccionas la carrera de destino
+                            o si la materia tiene una sola carrera asignada a tu cuenta.
                           </p>
                           <code className="small">ci,codigo_universitario,nombre,apellido,correo,estado</code>
                         </>
@@ -399,9 +431,9 @@ export default function ImportarEstudiantesModal({
 
                       <p className="text-muted small mt-2 mb-0">
                         En carrera ingrese el código de la carrera, por ejemplo
-                        SIS. En asignaturas ingrese los códigos de las materias
-                        que correspondan a esa carrera, separados por | cuando
-                        sean varias, por ejemplo INF101|MAT101.
+                        SIS. El sistema usa la materia de destino seleccionada.
+                        Si tu archivo incluye la columna opcional asignaturas,
+                        puedes indicar códigos autorizados separados por |.
                       </p>
                     </div>
                   </div>

@@ -264,7 +264,7 @@ class HabilitacionController extends Controller
         $data = $request->validated();
         $data['estado'] = strtoupper($data['estado'] ?? 'HABILITADO');
 
-        if (!$this->puedeGestionarEstudiante($request->user(), (int) $data['id_examen'], (int) $data['id_estudiante'])) {
+        if (!$this->puedeGestionarEstudiante($request->user(), (int) $data['id_examen'], (int) $data['id_estudiante'], requierePadron: true)) {
             return response()->json([
                 'message' => 'No puede habilitar estudiantes fuera de sus materias y carreras asignadas.',
             ], 403);
@@ -304,7 +304,7 @@ class HabilitacionController extends Controller
         $data = $request->validated();
 
         foreach ($data['estudiantes'] as $idEstudiante) {
-            if (!$this->puedeGestionarEstudiante($request->user(), (int) $data['id_examen'], (int) $idEstudiante)) {
+            if (!$this->puedeGestionarEstudiante($request->user(), (int) $data['id_examen'], (int) $idEstudiante, requierePadron: true)) {
                 return response()->json([
                     'message' => 'La selección incluye estudiantes fuera de sus materias y carreras asignadas.',
                     'errors' => ['estudiantes' => ['Revise los estudiantes seleccionados.']],
@@ -534,7 +534,7 @@ class HabilitacionController extends Controller
      * El docente solo gestiona habilitaciones de estudiantes cuya carrera
      * está vinculada a la materia del examen que tiene asignada.
      */
-    private function puedeGestionarEstudiante($usuario, int $idExamen, int $idEstudiante): bool
+    private function puedeGestionarEstudiante($usuario, int $idExamen, int $idEstudiante, bool $requierePadron = false): bool
     {
         if (!$usuario) {
             return false;
@@ -554,6 +554,12 @@ class HabilitacionController extends Controller
             ->where('da.id_usuario', $usuario->id_usuario)
             ->where('ex.id_examen', $idExamen)
             ->where('e.id_estudiante', $idEstudiante)
+            ->when($requierePadron, fn ($query) => $query->whereExists(function ($padron) {
+                $padron->selectRaw('1')->from('padron_docente as pd')
+                    ->whereColumn('pd.id_docente', 'da.id_usuario')
+                    ->whereColumn('pd.id_asignatura', 'da.id_asignatura')
+                    ->whereColumn('pd.id_estudiante', 'e.id_estudiante');
+            }))
             ->exists();
     }
 
