@@ -70,7 +70,6 @@ private function esAdministrador(Request $request): bool
     }
 
     if ($rol === 'CONTROL_INGRESO') {
-        abort_unless($request->filled('id_examen'), 403);
         $filtro = $request->validate(['id_examen' => ['required', 'integer', 'exists:examen,id_examen']]);
         $idExamen = (int) $filtro['id_examen'];
         abort_unless($controladorAcceso->puedeAccederExamen((int) $usuario->id_usuario, $idExamen), 403);

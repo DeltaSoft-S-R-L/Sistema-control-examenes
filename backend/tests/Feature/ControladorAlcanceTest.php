@@ -176,7 +176,9 @@ class ControladorAlcanceTest extends TestCase
             ->getJson("/api/ambientes/{$this->otraSala->id_ambiente}")
             ->assertForbidden();
 
-        $this->actingAs($this->controlador)->getJson('/api/estudiantes')->assertForbidden();
+        $this->actingAs($this->controlador)
+            ->getJson('/api/estudiantes')
+            ->assertUnprocessable();
         $this->actingAs($this->controlador)
             ->getJson("/api/estudiantes/{$this->estudianteSalaAsignada->id_estudiante}")
             ->assertForbidden();
@@ -216,6 +218,7 @@ class ControladorAlcanceTest extends TestCase
         Habilitacion::create([
             'id_examen' => $this->examen->id_examen,
             'id_estudiante' => $sinAula->id_estudiante,
+            'id_asignacion_ambiente' => null,
             'estado' => 'HABILITADO',
         ]);
         $this->actingAs($this->controlador);
@@ -224,12 +227,19 @@ class ControladorAlcanceTest extends TestCase
             $this->getJson("/api/{$ruta}?id_examen={$this->examen->id_examen}")
                 ->assertOk()
                 ->assertJsonCount(2, 'data')
+                ->assertJsonFragment(['id_estudiante' => $this->estudianteSalaAsignada->id_estudiante])
                 ->assertJsonFragment(['id_estudiante' => $sinAula->id_estudiante])
                 ->assertJsonMissing(['id_estudiante' => $this->estudianteOtraSala->id_estudiante]);
 
             $this->getJson("/api/{$ruta}?id_examen={$this->otroExamen->id_examen}")->assertForbidden();
         }
         $this->getJson("/api/examenes/{$this->examen->id_examen}/distribucion-aulas")->assertForbidden();
+        $this->getJson("/api/examenes/{$this->examen->id_examen}")
+            ->assertOk()
+            ->assertJsonCount(2, 'habilitaciones')
+            ->assertJsonFragment(['id_estudiante' => $this->estudianteSalaAsignada->id_estudiante])
+            ->assertJsonFragment(['id_estudiante' => $sinAula->id_estudiante])
+            ->assertJsonMissing(['id_estudiante' => $this->estudianteOtraSala->id_estudiante]);
     }
 
     public function test_control_no_verifica_estudiantes_de_otra_sala_ni_ve_sus_incidencias(): void
