@@ -67,6 +67,48 @@ class HabilitacionDocenteAlcanceTest extends SQLiteSeguroTestCase
             ->assertJsonPath('data.0.asignacion_ambiente.ambiente.nombre', 'Aula 4');
     }
 
+    public function test_distribuye_solo_habilitados_sin_aula_en_orden_alfabetico_y_respeta_cupos(): void
+    {
+        $contexto = $this->crearContextoDocente();
+        Sanctum::actingAs($contexto['docente']);
+        $examen = $this->crearExamen($contexto['asignatura']);
+        $examen->forceFill(['id_docente' => $contexto['docente']->id_usuario])->save();
+        $ambienteUno = Ambiente::create([
+            'codigo' => 'REPARTO-1', 'nombre' => 'Aula uno', 'capacidad' => 2, 'estado' => 'DISPONIBLE',
+        ]);
+        $ambienteDos = Ambiente::create([
+            'codigo' => 'REPARTO-2', 'nombre' => 'Aula dos', 'capacidad' => 1, 'estado' => 'DISPONIBLE',
+        ]);
+        $aulaUno = $examen->asignacionesAmbiente()->create(['id_ambiente' => $ambienteUno->id_ambiente]);
+        $aulaDos = $examen->asignacionesAmbiente()->create(['id_ambiente' => $ambienteDos->id_ambiente]);
+        $existente = $this->crearHabilitacion($this->crearEstudiante($contexto['carrera'], '10301', 'Existente'), $examen, $aulaUno);
+        $zapata = $this->crearEstudiante($contexto['carrera'], '10302', 'Ana');
+        $zapata->update(['apellido' => 'Zapata']);
+        $alvarez = $this->crearEstudiante($contexto['carrera'], '10303', 'Luis');
+        $alvarez->update(['apellido' => 'Álvarez']);
+        $ultima = $this->crearHabilitacion($zapata, $examen);
+        $primera = $this->crearHabilitacion($alvarez, $examen);
+        $ruta = "/api/examenes/{$examen->id_examen}/distribucion-aulas";
+
+        $preview = $this->getJson($ruta)->assertOk()
+            ->assertJsonPath('faltantes', 0)
+            ->assertJsonPath('aulas.0.estudiantes.0.id_habilitacion', $primera->id_habilitacion)
+            ->assertJsonPath('aulas.1.estudiantes.0.id_habilitacion', $ultima->id_habilitacion);
+        $this->assertNull($primera->fresh()->id_asignacion_ambiente);
+
+        $ambienteUno->update(['capacidad' => 1]);
+        $this->getJson($ruta)->assertOk()->assertJsonPath('faltantes', 1);
+        $this->postJson($ruta, ['firma' => $preview->json('firma')])->assertUnprocessable();
+        $this->assertNull($ultima->fresh()->id_asignacion_ambiente);
+
+        $ambienteUno->update(['capacidad' => 2]);
+        $this->postJson($ruta, ['firma' => $preview->json('firma')])->assertOk()->assertJsonPath('asignados', 2);
+        $this->assertEquals($aulaUno->id_asignacion_ambiente, $existente->fresh()->id_asignacion_ambiente);
+        $this->assertEquals($aulaUno->id_asignacion_ambiente, $primera->fresh()->id_asignacion_ambiente);
+        $this->assertEquals($aulaDos->id_asignacion_ambiente, $ultima->fresh()->id_asignacion_ambiente);
+        $this->getJson($ruta)->assertOk()->assertJsonPath('total', 0);
+    }
+
     public function test_asistencia_cambia_con_el_inicio_el_ingreso_y_la_expulsion(): void
     {
         $contexto = $this->crearContextoDocente();

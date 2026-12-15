@@ -76,7 +76,8 @@ private function esAdministrador(Request $request): bool
         $asignaciones = $controladorAcceso->asignacionesAmbiente((int) $usuario->id_usuario, $idExamen);
         $query->whereHas('habilitaciones', fn ($habilitaciones) => $habilitaciones
             ->where('id_examen', $idExamen)
-            ->whereIn('id_asignacion_ambiente', $asignaciones));
+            ->where(fn ($aulas) => $aulas->whereNull('id_asignacion_ambiente')
+                ->orWhereIn('id_asignacion_ambiente', $asignaciones)));
     }
 
 
