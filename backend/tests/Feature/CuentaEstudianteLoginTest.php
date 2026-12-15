@@ -322,8 +322,8 @@ public function test_registro_manual_crea_cuenta(): void
 public function test_importacion_csv_crea_cuenta(): void
 {
 
-    $rolAdministrador = Rol::firstOrCreate(
-        ['nombre' => 'ADMINISTRADOR'],
+    $rolDocente = Rol::firstOrCreate(
+        ['nombre' => 'DOCENTE'],
         ['descripcion' => 'Administrador del sistema']
     );
 
@@ -332,13 +332,13 @@ public function test_importacion_csv_crea_cuenta(): void
         ['descripcion' => 'Estudiante del sistema']
     );
 
-    $administrador = Usuario::create([
+    $docente = Usuario::create([
         'nombre' => 'Admin',
         'apellido' => 'CSV',
         'correo' => 'admin.csv@example.com',
         'username' => 'admin_csv',
         'password_hash' => PasswordHasher::hash('Admin12345'),
-        'id_rol' => $rolAdministrador->id_rol,
+        'id_rol' => $rolDocente->id_rol,
         'estado' => 'ACTIVO',
     ]);
 
@@ -361,7 +361,12 @@ public function test_importacion_csv_crea_cuenta(): void
 
     $asignatura->carreras()->attach($carrera->id_carrera);
 
-    Sanctum::actingAs($administrador);
+    DB::table('docente_asignatura')->insert([
+        'id_usuario' => $docente->id_usuario,
+        'id_carrera' => $carrera->id_carrera,
+        'id_asignatura' => $asignatura->id_asignatura,
+    ]);
+    Sanctum::actingAs($docente);
 
     $contenidoCsv = implode("\n", [
         'ci,codigo_universitario,nombre,apellido,correo,estado,carrera,asignaturas',
@@ -383,7 +388,7 @@ public function test_importacion_csv_crea_cuenta(): void
 
         $response = $this->postJson(
             '/api/estudiantes/importar',
-            ['archivo' => $archivo]
+            ['archivo' => $archivo, 'id_asignatura' => $asignatura->id_asignatura]
         );
 
         $response->assertOk()
@@ -437,8 +442,8 @@ public function test_importar_csv_dos_veces_no_duplica_cuenta(): void
 {
     Mail::fake();
 
-    $rolAdministrador = Rol::firstOrCreate(
-        ['nombre' => 'ADMINISTRADOR'],
+    $rolDocente = Rol::firstOrCreate(
+        ['nombre' => 'DOCENTE'],
         ['descripcion' => 'Administrador del sistema']
     );
 
@@ -447,13 +452,13 @@ public function test_importar_csv_dos_veces_no_duplica_cuenta(): void
         ['descripcion' => 'Estudiante del sistema']
     );
 
-    $administrador = Usuario::create([
+    $docente = Usuario::create([
         'nombre' => 'Admin',
         'apellido' => 'Duplicados',
         'correo' => 'admin.duplicados@example.com',
         'username' => 'admin_duplicados',
         'password_hash' => PasswordHasher::hash('Admin12345'),
-        'id_rol' => $rolAdministrador->id_rol,
+        'id_rol' => $rolDocente->id_rol,
         'estado' => 'ACTIVO',
     ]);
 
@@ -476,7 +481,12 @@ public function test_importar_csv_dos_veces_no_duplica_cuenta(): void
 
     $asignatura->carreras()->attach($carrera->id_carrera);
 
-    Sanctum::actingAs($administrador);
+    DB::table('docente_asignatura')->insert([
+        'id_usuario' => $docente->id_usuario,
+        'id_carrera' => $carrera->id_carrera,
+        'id_asignatura' => $asignatura->id_asignatura,
+    ]);
+    Sanctum::actingAs($docente);
 
     $contenidoCsv = implode("\n", [
         'ci,codigo_universitario,nombre,apellido,correo,estado,carrera,asignaturas',
@@ -492,6 +502,7 @@ public function test_importar_csv_dos_veces_no_duplica_cuenta(): void
         $primeraRespuesta = $this->postJson(
             '/api/estudiantes/importar',
             [
+                'id_asignatura' => $asignatura->id_asignatura,
                 'archivo' => new UploadedFile(
                     $rutaTemporal,
                     'estudiantes.csv',
@@ -511,6 +522,7 @@ public function test_importar_csv_dos_veces_no_duplica_cuenta(): void
         $segundaRespuesta = $this->postJson(
             '/api/estudiantes/importar',
             [
+                'id_asignatura' => $asignatura->id_asignatura,
                 'archivo' => new UploadedFile(
                     $rutaTemporal,
                     'estudiantes.csv',
@@ -580,8 +592,8 @@ public function test_importar_csv_dos_veces_no_duplica_cuenta(): void
 
 public function test_importar_csv_inactivo_no_crea_cuenta(): void
 {
-    $rolAdministrador = Rol::firstOrCreate(
-        ['nombre' => 'ADMINISTRADOR'],
+    $rolDocente = Rol::firstOrCreate(
+        ['nombre' => 'DOCENTE'],
         ['descripcion' => 'Administrador del sistema']
     );
 
@@ -590,13 +602,13 @@ public function test_importar_csv_inactivo_no_crea_cuenta(): void
         ['descripcion' => 'Estudiante del sistema']
     );
 
-    $administrador = Usuario::create([
+    $docente = Usuario::create([
         'nombre' => 'Admin',
         'apellido' => 'Inactivos',
         'correo' => 'admin.inactivos@example.com',
         'username' => 'admin_inactivos',
         'password_hash' => PasswordHasher::hash('Admin12345'),
-        'id_rol' => $rolAdministrador->id_rol,
+        'id_rol' => $rolDocente->id_rol,
         'estado' => 'ACTIVO',
     ]);
 
@@ -619,7 +631,12 @@ public function test_importar_csv_inactivo_no_crea_cuenta(): void
 
     $asignatura->carreras()->attach($carrera->id_carrera);
 
-    Sanctum::actingAs($administrador);
+    DB::table('docente_asignatura')->insert([
+        'id_usuario' => $docente->id_usuario,
+        'id_carrera' => $carrera->id_carrera,
+        'id_asignatura' => $asignatura->id_asignatura,
+    ]);
+    Sanctum::actingAs($docente);
 
     $contenidoCsv = implode("\n", [
         'ci,codigo_universitario,nombre,apellido,correo,estado,carrera,asignaturas',
@@ -641,7 +658,7 @@ public function test_importar_csv_inactivo_no_crea_cuenta(): void
 
         $response = $this->postJson(
             '/api/estudiantes/importar',
-            ['archivo' => $archivo]
+            ['archivo' => $archivo, 'id_asignatura' => $asignatura->id_asignatura]
         );
 
         $response->assertOk()->assertJson([
@@ -688,22 +705,51 @@ public function test_importar_csv_inactivo_no_crea_cuenta(): void
 
 public function test_csv_con_correo_invalido_no_crea_estudiante_ni_cuenta(): void
 {
-    $rolAdministrador = Rol::firstOrCreate(
-        ['nombre' => 'ADMINISTRADOR'],
+    $rolDocente = Rol::firstOrCreate(
+        ['nombre' => 'DOCENTE'],
         ['descripcion' => 'Administrador del sistema']
     );
 
-    $administrador = Usuario::create([
+    Rol::firstOrCreate(
+        ['nombre' => 'ESTUDIANTE'],
+        ['descripcion' => 'Estudiante del sistema']
+    );
+
+    $docente = Usuario::create([
         'nombre' => 'Admin',
-        'apellido' => 'Validacion',
-        'correo' => 'admin.validacion@example.com',
-        'username' => 'admin_validacion',
+        'apellido' => 'CSV',
+        'correo' => 'admin.csv@example.com',
+        'username' => 'admin_csv',
         'password_hash' => PasswordHasher::hash('Admin12345'),
-        'id_rol' => $rolAdministrador->id_rol,
+        'id_rol' => $rolDocente->id_rol,
         'estado' => 'ACTIVO',
     ]);
 
-    Sanctum::actingAs($administrador);
+    $facultad = Facultad::create([
+        'codigo' => 'FCSV',
+        'nombre' => 'Facultad CSV',
+    ]);
+
+    $carrera = Carrera::create([
+        'id_facultad' => $facultad->id_facultad,
+        'codigo' => 'CCSV',
+        'nombre' => 'Carrera CSV',
+    ]);
+
+    $asignatura = Asignatura::create([
+        'codigo' => 'MATCSV',
+        'nombre' => 'Matematica CSV',
+        'descripcion' => 'Asignatura para prueba CSV',
+    ]);
+
+    $asignatura->carreras()->attach($carrera->id_carrera);
+
+    DB::table('docente_asignatura')->insert([
+        'id_usuario' => $docente->id_usuario,
+        'id_carrera' => $carrera->id_carrera,
+        'id_asignatura' => $asignatura->id_asignatura,
+    ]);
+    Sanctum::actingAs($docente);
 
     $contenidoCsv = implode("\n", [
         'ci,codigo_universitario,nombre,apellido,correo,estado,carrera,asignaturas',
@@ -725,7 +771,7 @@ public function test_csv_con_correo_invalido_no_crea_estudiante_ni_cuenta(): voi
 
         $response = $this->postJson(
             '/api/estudiantes/importar',
-            ['archivo' => $archivo]
+            ['archivo' => $archivo, 'id_asignatura' => $asignatura->id_asignatura]
         );
 
         $response->assertOk()
@@ -756,4 +802,30 @@ public function test_csv_con_correo_invalido_no_crea_estudiante_ni_cuenta(): voi
     }
 }
 
+public function test_administrador_no_puede_previsualizar_ni_importar_csv(): void
+{
+    $rolAdministrador = Rol::firstOrCreate(
+        ['nombre' => 'ADMINISTRADOR'],
+        ['descripcion' => 'Administrador del sistema']
+    );
+
+    $administrador = Usuario::create([
+        'nombre' => 'Admin',
+        'apellido' => 'Validacion',
+        'correo' => 'admin.validacion@example.com',
+        'username' => 'admin_validacion',
+        'password_hash' => PasswordHasher::hash('Admin12345'),
+        'id_rol' => $rolAdministrador->id_rol,
+        'estado' => 'ACTIVO',
+    ]);
+
+    Sanctum::actingAs($administrador);
+
+    foreach (['/api/estudiantes/importar/verificar', '/api/estudiantes/importar'] as $ruta) {
+        $this->postJson($ruta)->assertForbidden()->assertJsonPath(
+            'message',
+            'La importación masiva por CSV está disponible únicamente para docentes.'
+        );
+    }
+}
 }

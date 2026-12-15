@@ -205,8 +205,8 @@ class ImportadorEstudiantesCsvService
     private function analizar(UploadedFile $archivo, Usuario $usuario, ?int $idAsignaturaDestino): array
     {
         $rol = strtoupper($usuario->rol?->nombre ?? '');
-        if (!in_array($rol, ['ADMINISTRADOR', 'DOCENTE'], true)) {
-            abort(403, 'No tienes permiso para importar estudiantes.');
+        if ($rol !== 'DOCENTE') {
+            abort(403, 'La importación masiva por CSV está disponible únicamente para docentes.');
         }
 
         if ($rol === 'DOCENTE') {
