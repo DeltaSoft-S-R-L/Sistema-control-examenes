@@ -45,29 +45,6 @@ private function esAdministrador(Request $request): bool
         $query->with('usuario:id_usuario,nombre,apellido,correo,username');
     }
 
-    if ($rol === 'DOCENTE') {
-        $query->whereExists(function ($subquery) use ($usuario) {
-            $subquery->selectRaw('1')
-                ->from('estudiante_asignatura as ea')
-                ->join('docente_asignatura as da', function ($join) {
-                    $join->on(
-                        'da.id_asignatura',
-                        '=',
-                        'ea.id_asignatura'
-                    )->on(
-                        'da.id_carrera',
-                        '=',
-                        'estudiante.id_carrera'
-                    );
-                })
-                ->whereColumn(
-                    'ea.id_estudiante',
-                    'estudiante.id_estudiante'
-                )
-                ->where('da.id_usuario', $usuario->id_usuario);
-        });
-    }
-
     if ($rol === 'CONTROL_INGRESO') {
         $filtro = $request->validate(['id_examen' => ['required', 'integer', 'exists:examen,id_examen']]);
         $idExamen = (int) $filtro['id_examen'];
@@ -96,20 +73,10 @@ private function esAdministrador(Request $request): bool
             $q->where('asignatura.id_asignatura', $idAsignatura);
         });
 
-        // Para docentes, comprobar también la carrera
-        // y que tengan asignada esta materia.
-        if ($rol === 'DOCENTE') {
-            $query->whereExists(function ($subquery) use ($usuario, $idAsignatura) {
-                $subquery->selectRaw('1')
-                    ->from('docente_asignatura as da')
-                    ->whereColumn(
-                        'da.id_carrera',
-                        'estudiante.id_carrera'
-                    )
-                    ->where('da.id_usuario', $usuario->id_usuario)
-                    ->where('da.id_asignatura', $idAsignatura);
-            });
-        }
+    }
+
+    if ($rol === 'DOCENTE') {
+        $query->enPadronDocente($usuario->id_usuario, $idAsignatura);
     }
 
     if ($request->filled('id_facultad')) {
@@ -147,28 +114,23 @@ private function esAdministrador(Request $request): bool
 $estudiantes = $query->orderBy('apellido')->paginate(20);
 
 if ($rol === 'DOCENTE') {
-    $asignaciones = DB::table('docente_asignatura')
-        ->where('id_usuario', $usuario->id_usuario)
-        ->when($idAsignatura !== null, fn ($query) => $query->where('id_asignatura', $idAsignatura))
-        ->get(['id_carrera', 'id_asignatura']);
+    $padron = DB::table('padron_docente as pd')
+        ->join('docente_asignatura as da', function ($join) {
+            $join->on('da.id_usuario', '=', 'pd.id_docente')
+                ->on('da.id_asignatura', '=', 'pd.id_asignatura');
+        })
+        ->join('estudiante as e', 'e.id_estudiante', '=', 'pd.id_estudiante')
+        ->whereColumn('da.id_carrera', 'e.id_carrera')
+        ->where('pd.id_docente', $usuario->id_usuario)
+        ->whereIn('pd.id_estudiante', $estudiantes->getCollection()->modelKeys())
+        ->when($idAsignatura !== null, fn ($query) => $query->where('pd.id_asignatura', $idAsignatura))
+        ->get(['pd.id_estudiante', 'pd.id_asignatura'])->groupBy('id_estudiante');
 
-    $materiasPorCarrera = $asignaciones
-        ->groupBy('id_carrera')
-        ->map(fn ($filas) => $filas->pluck('id_asignatura')->all());
-
-    $estudiantes->getCollection()->each(
-        function ($estudiante) use ($materiasPorCarrera) {
-            $idsPermitidos = $materiasPorCarrera
-                ->get($estudiante->id_carrera, []);
-
-            $estudiante->setRelation(
-                'asignaturas',
-                $estudiante->asignaturas
-                    ->whereIn('id_asignatura', $idsPermitidos)
-                    ->values()
-            );
-        }
-    );
+    $estudiantes->getCollection()->each(function ($estudiante) use ($padron) {
+        $estudiante->setRelation('asignaturas', $estudiante->asignaturas
+            ->whereIn('id_asignatura', $padron->get($estudiante->id_estudiante, collect())->pluck('id_asignatura'))
+            ->values());
+    });
 }
 
 return response()->json($estudiantes);
@@ -279,12 +241,14 @@ return response()->json([
                 'integer',
                 'exists:asignatura,id_asignatura',
             ],
+            'id_carrera' => ['nullable', 'integer', 'exists:carrera,id_carrera'],
         ]);
 
         $resultado = $importador->verificar(
             $datos['archivo'],
             $usuario,
-            isset($datos['id_asignatura']) ? (int) $datos['id_asignatura'] : null
+            (int) $datos['id_asignatura'],
+            isset($datos['id_carrera']) ? (int) $datos['id_carrera'] : null
         );
 
         if (isset($resultado['error'])) {
@@ -310,12 +274,14 @@ return response()->json([
                 'integer',
                 'exists:asignatura,id_asignatura',
             ],
+            'id_carrera' => ['nullable', 'integer', 'exists:carrera,id_carrera'],
         ]);
 
         $resultado = $importador->importar(
             $datos['archivo'],
             $usuario,
-            isset($datos['id_asignatura']) ? (int) $datos['id_asignatura'] : null
+            (int) $datos['id_asignatura'],
+            isset($datos['id_carrera']) ? (int) $datos['id_carrera'] : null
         );
 
         if (isset($resultado['error'])) {
@@ -340,29 +306,8 @@ public function show(Request $request, string $id)
     $query = Estudiante::query();
 
     if ($rol === 'DOCENTE') {
-        $query->whereExists(function ($subquery) use ($usuario) {
-            $subquery->selectRaw('1')
-                ->from('estudiante_asignatura as ea')
-                ->join('docente_asignatura as da', function ($join) {
-                    $join->on(
-                        'da.id_asignatura',
-                        '=',
-                        'ea.id_asignatura'
-                    )->on(
-                        'da.id_carrera',
-                        '=',
-                        'estudiante.id_carrera'
-                    );
-                })
-                ->whereColumn(
-                    'ea.id_estudiante',
-                    'estudiante.id_estudiante'
-                )
-                ->where('da.id_usuario', $usuario->id_usuario);
-        });
+        $query->enPadronDocente($usuario->id_usuario);
     }
-
-
 
 $relaciones = [
     'carrera',
@@ -411,10 +356,15 @@ $estudiante = $query->with($relaciones)->findOrFail($id);
 
 
 if ($rol === 'DOCENTE') {
-    $idsPermitidos = DB::table('docente_asignatura')
-        ->where('id_usuario', $usuario->id_usuario)
-        ->where('id_carrera', $estudiante->id_carrera)
-        ->pluck('id_asignatura')
+    $idsPermitidos = DB::table('padron_docente as pd')
+        ->join('docente_asignatura as da', function ($join) {
+            $join->on('da.id_usuario', '=', 'pd.id_docente')
+                ->on('da.id_asignatura', '=', 'pd.id_asignatura');
+        })
+        ->where('pd.id_docente', $usuario->id_usuario)
+        ->where('pd.id_estudiante', $estudiante->id_estudiante)
+        ->where('da.id_carrera', $estudiante->id_carrera)
+        ->pluck('pd.id_asignatura')
         ->all();
 
     $estudiante->setRelation(

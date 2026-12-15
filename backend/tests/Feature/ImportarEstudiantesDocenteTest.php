@@ -253,6 +253,11 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
             'id_estudiante' => $existente->id_estudiante,
             'id_asignatura' => $contexto['asignaturaAutorizada']->id_asignatura,
         ]);
+        DB::table('padron_docente')->insert([
+            'id_docente' => $contexto['docente']->id_usuario,
+            'id_estudiante' => $existente->id_estudiante,
+            'id_asignatura' => $contexto['asignaturaAutorizada']->id_asignatura,
+        ]);
         $csv = implode("\n", [
             'ci,codigo_universitario,nombre,apellido,correo,estado,carrera,asignaturas',
             '71827368,202600811,María,López,maria.lopez@example.test,ACTIVO,CDOC,MAT-AUT',
@@ -338,7 +343,59 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
 
         $this->importarCsv($csv, $materia->id_asignatura, '/api/estudiantes/importar/verificar')
             ->assertUnprocessable()
-            ->assertJsonPath('message', 'No se puede determinar una única carrera para la materia seleccionada. Usa el CSV completo con carrera y asignaturas.');
+            ->assertJsonPath('message', 'No se puede determinar una única carrera para la materia seleccionada. Incluye el código de carrera en el CSV.');
+
+        $csvSinCarrera = str_replace('7826001,202601201,Ana,Prueba,abreviado@example.test',
+            '7826003,202601203,Ana,Prueba,sin-carrera@example.test', $csv);
+        $this->importarCsv($csvSinCarrera, $materia->id_asignatura, '/api/estudiantes/importar/verificar', $otraCarrera->id_carrera)
+            ->assertOk()->assertJsonPath('data.0.carrera', 'CDOC2');
+        $this->importarCsv($csvSinCarrera, $materia->id_asignatura, '/api/estudiantes/importar', $otraCarrera->id_carrera)
+            ->assertOk()->assertJsonPath('importados', 1);
+        $this->assertDatabaseHas('estudiante', [
+            'codigo_universitario' => '202601203', 'id_carrera' => $otraCarrera->id_carrera,
+        ]);
+
+        $csvConCarrera = implode("\n", [
+            'ci,codigo_universitario,nombre,apellido,correo,estado,carrera',
+            '7826002,202601202,Luis,Prueba,con-carrera@example.test,ACTIVO,CDOC2',
+        ]);
+        $this->importarCsv($csvConCarrera, $materia->id_asignatura, '/api/estudiantes/importar/verificar')
+            ->assertOk()->assertJsonPath('data.0.asignaturas', 'MAT-AUT');
+        $this->importarCsv($csvConCarrera, $materia->id_asignatura)
+            ->assertOk()->assertJsonPath('importados', 1);
+        $this->assertDatabaseHas('estudiante_asignatura', [
+            'id_estudiante' => Estudiante::where('codigo_universitario', '202601202')->firstOrFail()->id_estudiante,
+            'id_asignatura' => $materia->id_asignatura,
+        ]);
+    }
+
+    public function test_docentes_de_la_misma_materia_tienen_padrones_independientes(): void
+    {
+        $contexto = $this->crearContextoDocente();
+        $docente = $contexto['docente'];
+        $otro = $docente->replicate()->fill([
+            'username' => 'otro_padron',
+            'correo' => 'otro.padron@example.test',
+        ]);
+        $otro->save();
+        $materia = $contexto['asignaturaAutorizada']->id_asignatura;
+        DB::table('docente_asignatura')->insert([
+            'id_usuario' => $otro->id_usuario,
+            'id_carrera' => $contexto['carrera']->id_carrera,
+            'id_asignatura' => $materia,
+        ]);
+        $csv = "ci,codigo_universitario,nombre,apellido,correo,estado\n7826004,202601204,Ana,Prueba,padron@example.test,ACTIVO";
+        Sanctum::actingAs($docente);
+        $this->importarCsv($csv, $materia)->assertOk()->assertJsonPath('importados', 1);
+        $id = Estudiante::where('codigo_universitario', '202601204')->firstOrFail()->id_estudiante;
+        $this->getJson("/api/estudiantes?id_asignatura={$materia}")->assertOk()->assertJsonPath('total', 1);
+
+        Sanctum::actingAs($otro);
+        $this->getJson("/api/estudiantes?id_asignatura={$materia}")->assertOk()->assertJsonPath('total', 0);
+        $this->getJson("/api/estudiantes/{$id}")->assertNotFound();
+        $this->importarCsv($csv, $materia)->assertOk()->assertJsonPath('importados', 1);
+        $this->getJson("/api/estudiantes?id_asignatura={$materia}")->assertOk()->assertJsonPath('total', 1);
+        $this->assertSame(1, Estudiante::where('codigo_universitario', '202601204')->count());
     }
 
     private function crearContextoDocente(): array
@@ -378,7 +435,7 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
         ];
     }
 
-    private function importarCsv(string $contenido, int $idAsignatura, string $rutaApi = '/api/estudiantes/importar')
+    private function importarCsv(string $contenido, int $idAsignatura, string $rutaApi = '/api/estudiantes/importar', ?int $idCarrera = null)
     {
         $ruta = tempnam(sys_get_temp_dir(), 'csv_docente_');
         file_put_contents($ruta, $contenido);
@@ -387,6 +444,7 @@ class ImportarEstudiantesDocenteTest extends SQLiteSeguroTestCase
             return $this->postJson($rutaApi, [
                 'archivo' => new UploadedFile($ruta, 'estudiantes.csv', 'text/csv', null, true),
                 'id_asignatura' => $idAsignatura,
+                'id_carrera' => $idCarrera,
             ]);
         } finally {
             if (file_exists($ruta)) {

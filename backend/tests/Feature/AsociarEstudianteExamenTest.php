@@ -126,6 +126,11 @@ class AsociarEstudianteExamenTest extends TestCase
             'id_carrera' => $carrera->id_carrera,
             'id_asignatura' => $this->asignatura->id_asignatura,
         ]);
+        DB::table('padron_docente')->insert(array_map(fn ($estudiante) => [
+            'id_docente' => $this->docenteUser->id_usuario,
+            'id_asignatura' => $this->asignatura->id_asignatura,
+            'id_estudiante' => $estudiante->id_estudiante,
+        ], [$this->estudiante1, $this->estudiante2]));
     }
 
     private function authHeaders(): array

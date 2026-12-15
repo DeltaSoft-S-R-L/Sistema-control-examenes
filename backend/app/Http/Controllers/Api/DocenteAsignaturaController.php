@@ -42,9 +42,23 @@ public function misMaterias(Request $request)
         ->orderBy('a.id_asignatura')
         ->get();
 
-    return response()->json([
-        'materias' => $materias,
-    ]);
+    $carreras = DB::table('docente_asignatura as da')
+        ->join('carrera as c', 'c.id_carrera', '=', 'da.id_carrera')
+        ->where('da.id_usuario', $usuario->id_usuario)
+        ->orderBy('c.nombre')->orderBy('c.id_carrera')
+        ->get(['da.id_asignatura', 'c.id_carrera', 'c.codigo', 'c.nombre'])
+        ->groupBy('id_asignatura');
+
+    foreach ($materias as $materia) {
+        $materia->carreras = $carreras->get($materia->id_asignatura, collect())
+            ->map(fn ($carrera) => [
+                'id_carrera' => $carrera->id_carrera,
+                'codigo' => $carrera->codigo,
+                'nombre' => $carrera->nombre,
+            ])->values();
+    }
+
+    return response()->json(['materias' => $materias]);
 }
 
     private function verificarDocente(Usuario $usuario): void
