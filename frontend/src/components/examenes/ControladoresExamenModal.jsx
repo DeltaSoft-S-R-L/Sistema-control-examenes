@@ -177,7 +177,7 @@ export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
                       value={usuario.id_usuario}
                       disabled={usuario.disponible === false}
                     >
-                      {usuario.disponible === false ? 'No disponible' : 'Disponible'} · {usuario.apellido}, {usuario.nombre} · {usuario.correo}
+                      {usuario.disponible === false ? 'No disponible' : 'Disponible'} · {usuario.nombre} {usuario.apellido} · {usuario.correo}
                       {usuario.conflicto_horario ? ` · ${horarioConflicto(usuario.conflicto_horario)}` : ''}
                     </option>
                   ))}
@@ -237,7 +237,7 @@ export default function ControladoresExamenModal({ isOpen, examen, onClose }) {
                                   disabled={usuario.disponible === false
                                     && Number(usuario.id_usuario) !== Number(asignacion.id_usuario)}
                                 >
-                                  {usuario.disponible === false ? 'No disponible' : 'Disponible'} · {usuario.apellido}, {usuario.nombre}
+                                  {Number(usuario.id_usuario) === Number(asignacion.id_usuario) ? 'Ya asignado' : (usuario.disponible === false ? 'No disponible' : 'Disponible')} · {usuario.nombre} {usuario.apellido}
                                 </option>
                               ))}
                             </select>

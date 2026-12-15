@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
 import { getRol, ROLES } from '../utils/auth';
@@ -15,13 +15,13 @@ function formatearFechaExamen(fecha) {
   return partes ? `${partes[3]}/${partes[2]}/${partes[1]}` : '—';
 }
 
-async function cargarTodosLosExamenes(ruta = '/examenes') {
+async function cargarTodosLosExamenes(ruta = '/examenes', parametros = {}) {
   const examenes = [];
   let pagina = 1;
   let ultimaPagina = 1;
 
   do {
-    const { data } = await api.get(ruta, { params: { per_page: 100, page: pagina } });
+    const { data } = await api.get(ruta, { params: { ...parametros, per_page: 100, page: pagina } });
     examenes.push(...(data.data || []));
     ultimaPagina = Math.max(1, Number(data.last_page) || pagina);
     pagina += 1;
@@ -30,6 +30,17 @@ async function cargarTodosLosExamenes(ruta = '/examenes') {
   return examenes;
 }
 
+async function cargarExamenesDocente() {
+  const { data } = await api.get('/docente/mis-materias');
+  const idAsignaturas = [...new Set((data.materias || [])
+    .map((materia) => Number(materia.id_asignatura))
+    .filter((id) => Number.isInteger(id) && id > 0))];
+  const resultados = await Promise.all(idAsignaturas.map((id_asignatura) => (
+    cargarTodosLosExamenes('/examenes', { id_asignatura })
+  )));
+
+  return [...new Map(resultados.flat().map((examen) => [Number(examen.id_examen), examen])).values()];
+}
 export default function Controladores() {
   const esAdministrador = getRol() === ROLES.ADMINISTRADOR;
   const [personal, setPersonal] = useState([]);
@@ -43,6 +54,18 @@ export default function Controladores() {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const [mensaje, setMensaje] = useState('');
+  const formularioRef = useRef(null);
+
+  useEffect(() => {
+    if (!mostrarFormulario) return undefined;
+
+    const frame = window.requestAnimationFrame(() => {
+      formularioRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      formularioRef.current?.querySelector('input')?.focus({ preventScroll: true });
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [mostrarFormulario, editando]);
 
   const cargarPersonal = useCallback(async () => {
     const { data } = await api.get('/controladores');
@@ -61,7 +84,7 @@ export default function Controladores() {
         } else {
           const [personalActual, examenesDocente] = await Promise.all([
             api.get('/controladores'),
-            cargarTodosLosExamenes('/examenes'),
+            cargarExamenesDocente(),
           ]);
           if (vigente) {
             setPersonal(personalActual.data.data || []);
@@ -375,7 +398,7 @@ export default function Controladores() {
     {error && <div className="alert alert-danger" role="alert">{error}</div>}
     {mensaje && <div className="alert alert-success" role="status">{mensaje}</div>}
 
-    {!esAdministrador && mostrarFormulario && <form className="card border-0 shadow-sm mb-4" onSubmit={guardar}>
+    {!esAdministrador && mostrarFormulario && <form ref={formularioRef} style={{ scrollMarginTop: '1rem' }} className="card border-0 shadow-sm mb-4" onSubmit={guardar}>
       <div className="card-header bg-white fw-semibold">{editando ? 'Editar controlador' : 'Registrar personal de confianza'}</div>
       <div className="card-body row g-3">
         {[
@@ -391,7 +414,7 @@ export default function Controladores() {
             <option value="ACTIVO">Activo</option><option value="REVOCADO">Desactivado</option>
           </select>
         </div>}
-        <div className="col-12 col-md-6">
+        {!editando && <div className="col-12 col-md-6">
           <label className="form-label" htmlFor="controlador-examen">Exámenes del controlador</label>
           <select
             id="controlador-examen"
@@ -419,7 +442,7 @@ export default function Controladores() {
             })}
           </select>
           <div className="form-text">Selecciona examen y aula y pulsa “Añadir”. Guardar también incluye la selección actual.</div>
-        </div>
+        </div>}
         {editando && (personal.find((usuario) => Number(usuario.id_usuario) === Number(editando))?.asignaciones_controlador || []).length > 0 && (
           <div className="col-12">
             <div className="fw-semibold mb-2">Asignaciones actuales</div>
@@ -480,7 +503,7 @@ export default function Controladores() {
             </ul>
           </div>
         )}
-        {formulario.id_examen && (() => {
+        {!editando && formulario.id_examen && (() => {
           const examen = examenes.find((item) => Number(item.id_examen) === Number(formulario.id_examen));
           const asignaciones = examen?.asignaciones_ambiente || [];
           return <div className="col-12 col-md-6">
