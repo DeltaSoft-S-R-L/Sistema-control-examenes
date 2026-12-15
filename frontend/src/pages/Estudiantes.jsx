@@ -11,6 +11,8 @@ export default function Estudiantes() {
   const esAdministrador =
     String(usuario.rol || "").toUpperCase() === "ADMINISTRADOR";
 
+  const esDocente = String(usuario.rol || "").toUpperCase() === "DOCENTE";
+
   const [estudiantes, setEstudiantes] = useState([]);
   const solicitudEstudiantes = React.useRef(0);
   const [totalEstudiantes, setTotalEstudiantes] = useState(0);
@@ -251,14 +253,16 @@ export default function Estudiantes() {
             </button>
           )}
 
-          <button
-            type="button"
-            className="btn btn-outline-primary"
-            onClick={() => setMostrarModal(true)}
-          >
-            <i className="bi bi-upload me-2"></i>
-            Importar CSV
-          </button>
+          {esDocente && (
+            <button
+              type="button"
+              className="btn btn-outline-primary"
+              onClick={() => setMostrarModal(true)}
+            >
+              <i className="bi bi-upload me-2"></i>
+              Importar CSV
+            </button>
+          )}
         </div>
       </div>
 
@@ -483,7 +487,7 @@ export default function Estudiantes() {
                       </h6>
 
                       <p className="text-muted small mb-0">
-                        Importe estudiantes o cambie los criterios de búsqueda.
+                        Cambia los criterios de búsqueda para ver más resultados.
                       </p>
                     </td>
                   </tr>
@@ -604,15 +608,16 @@ export default function Estudiantes() {
         )}
       </div>
 
-      {/* Modal para importar estudiantes */}
-      <ImportarEstudiantesModal
-        mostrar={mostrarModal}
-        onCerrar={() => setMostrarModal(false)}
-        onImportado={handleImportado}
-        esDocente={!esAdministrador}
-        materias={materiasDocente}
-        cargandoMaterias={cargandoMaterias}
-      />
+      {esDocente && (
+        <ImportarEstudiantesModal
+          mostrar={mostrarModal}
+          onCerrar={() => setMostrarModal(false)}
+          onImportado={handleImportado}
+          esDocente
+          materias={materiasDocente}
+          cargandoMaterias={cargandoMaterias}
+        />
+      )}
 
       {/* Modal para editar estudiantes */}
       <EditarEstudianteModal

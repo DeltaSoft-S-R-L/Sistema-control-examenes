@@ -14,7 +14,6 @@ use App\Services\ControladorAccesoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Validation\Rule;
 
 class EstudianteController extends Controller
 {
@@ -270,15 +269,14 @@ return response()->json([
         $usuario = $request->user();
         $rol = strtoupper($usuario->rol?->nombre ?? '');
 
-        if (!in_array($rol, ['ADMINISTRADOR', 'DOCENTE'], true)) {
-            return response()->json(['message' => 'No tienes permiso para importar estudiantes.'], 403);
+        if ($rol !== 'DOCENTE') {
+            return response()->json(['message' => 'La importación masiva por CSV está disponible únicamente para docentes.'], 403);
         }
 
         $datos = $request->validate([
             'archivo' => ['required', 'file', 'mimes:csv,txt', 'max:2048'],
             'id_asignatura' => [
-                Rule::requiredIf(fn () => $rol === 'DOCENTE'),
-                'nullable',
+                'required',
                 'integer',
                 'exists:asignatura,id_asignatura',
             ],
@@ -302,15 +300,14 @@ return response()->json([
         $usuario = $request->user();
         $rol = strtoupper($usuario->rol?->nombre ?? '');
 
-        if (!in_array($rol, ['ADMINISTRADOR', 'DOCENTE'], true)) {
-            return response()->json(['message' => 'No tienes permiso para importar estudiantes.'], 403);
+        if ($rol !== 'DOCENTE') {
+            return response()->json(['message' => 'La importación masiva por CSV está disponible únicamente para docentes.'], 403);
         }
 
         $datos = $request->validate([
             'archivo' => ['required', 'file', 'mimes:csv,txt', 'max:2048'],
             'id_asignatura' => [
-                Rule::requiredIf(fn () => $rol === 'DOCENTE'),
-                'nullable',
+                'required',
                 'integer',
                 'exists:asignatura,id_asignatura',
             ],
